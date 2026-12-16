@@ -11,8 +11,8 @@ android {
         applicationId = "com.rakahub.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 22
-        versionName = "1.20"
+        versionCode = 23
+        versionName = "1.21"
     }
 
     signingConfigs {
