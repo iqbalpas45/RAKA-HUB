@@ -52,6 +52,7 @@ const APP=ptt
   :{name:'Raka Hub',scheme:'rakahub',pkg:'com.rakahub.app',apk:'https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk',steps:null};
 const raw=(h.get('c')||'').toUpperCase().replace(/[^0-9A-Z]/g,'');
 const srv=(h.get('s')||'').trim();
+const room=(h.get('n')||'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,24);
 const ok=raw.length===12&&[...raw].every(ch=>ALPHA.includes(ch));
 const pretty=raw.match(/.{1,4}/g)?.join('-')||'';
 const $=id=>document.getElementById(id);
@@ -71,7 +72,8 @@ if(!ok){
   $('code').style.display=$('copy').style.display=$('open').style.display='none';
 }else{
   $('code').textContent=pretty;
-  const q='c='+encodeURIComponent(pretty)+(/^wss?:\/\//.test(srv)?'&s='+encodeURIComponent(srv):'');
+  if(room)$('t').textContent='Anda diundang ke room “'+room+'”';
+  const q='c='+encodeURIComponent(pretty)+(/^wss?:\/\//.test(srv)?'&s='+encodeURIComponent(srv):'')+(room?'&n='+encodeURIComponent(room):'');
   const fallback=encodeURIComponent(APP.apk);
   const isAndroid=/Android/i.test(navigator.userAgent);
   $('open').href=isAndroid
