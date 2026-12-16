@@ -43,15 +43,21 @@ class PttWidget : AppWidgetProvider() {
             val rv = RemoteViews(ctx.packageName, R.layout.widget_ptt)
             rv.setImageViewBitmap(R.id.widget_img, render(ctx, s))
             val paused = isPaused(ctx, s)
-            rv.setTextViewText(R.id.widget_label, when {
-                paused -> "Room dijeda"
+            val p = PttPrefs.get(ctx)
+            val room = PttPrefs.code(p).takeIf { PttPrefs.isCodeValid(it) }?.let { PttPrefs.roomLabel(p, it) }
+            val status = when {
+                paused -> "⏸ dijeda"
                 s.running && !s.connected -> "Menyambung…"
                 !s.connected -> "Offline · ketuk untuk sambung"
                 s.meTalking -> "Anda bicara · ketuk = selesai"
                 s.waiting -> "Menunggu giliran…"
                 s.talker != null -> "${s.talker} bicara"
                 else -> "${s.members.size} online · ketuk = bicara"
-            })
+            }
+            rv.setTextViewText(R.id.widget_label, if (room != null) "$room · $status" else status)
+            rv.setTextColor(R.id.widget_label, if (paused) 0xFFFFD60A.toInt() else 0xFFFFFFFF.toInt())
+            // Saat dijeda seluruh widget berbingkai kuning, tombol Lanjut kuning penuh
+            rv.setInt(R.id.widget_root, "setBackgroundResource", if (paused) R.drawable.widget_bg_paused else R.drawable.widget_bg)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val openMain = PendingIntent.getActivity(ctx, 41,
                 Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
@@ -66,11 +72,13 @@ class PttWidget : AppWidgetProvider() {
             if (s.running) {
                 rv.setTextViewText(R.id.widget_pause, "⏸ Jeda")
                 rv.setTextColor(R.id.widget_pause, 0xFFFFD60A.toInt())
+                rv.setInt(R.id.widget_pause, "setBackgroundResource", R.drawable.widget_btn)
                 rv.setOnClickPendingIntent(R.id.widget_pause,
                     PendingIntent.getBroadcast(ctx, 44, Intent(ctx, PttWidget::class.java).setAction(ACTION_PAUSE), flags))
             } else {
                 rv.setTextViewText(R.id.widget_pause, "▶ Lanjut")
-                rv.setTextColor(R.id.widget_pause, 0xFF2ECC71.toInt())
+                rv.setTextColor(R.id.widget_pause, if (paused) 0xFF1A1600.toInt() else 0xFF2ECC71.toInt())
+                rv.setInt(R.id.widget_pause, "setBackgroundResource", if (paused) R.drawable.widget_btn_paused else R.drawable.widget_btn)
                 rv.setOnClickPendingIntent(R.id.widget_pause, PendingIntent.getActivity(ctx, 45,
                     Intent(ctx, MainActivity::class.java).putExtra(EXTRA_RESUME, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags))

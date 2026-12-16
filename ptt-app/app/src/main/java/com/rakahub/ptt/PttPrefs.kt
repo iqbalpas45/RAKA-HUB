@@ -14,6 +14,8 @@ object PttPrefs {
     const val KEY_VOLUME_PTT = "volume_ptt"
     const val KEY_PAUSED = "paused"        // room dijeda: kode tetap disimpan, koneksi dimatikan
     const val KEY_ROOMS = "rooms"          // daftar room yang pernah dimasuki (terbaru dulu), untuk pindah/masuk lagi
+    const val KEY_ROOM_NAMES = "room_names" // nama room per kode (JSON), hanya disimpan di HP ini
+    const val ROOM_NAME_MAX = 24
 
     const val SKIN_DOT = "dot"
     const val SKIN_DOODLE = "doodle"
@@ -53,11 +55,41 @@ object PttPrefs {
         .replaceFirst("wss://", "https://").replaceFirst("ws://", "http://")
 
     /** Link undangan yang bisa dibagikan lewat WhatsApp dll. */
-    fun inviteLink(code: String, server: String): String =
-        "$INVITE_PAGE#app=ptt&c=${prettyCode(code)}&s=${Uri.encode(server)}"
+    fun inviteLink(code: String, server: String, room: String = ""): String =
+        "$INVITE_PAGE#app=ptt&c=${prettyCode(code)}&s=${Uri.encode(server)}" +
+            (if (room.isNotBlank()) "&n=${Uri.encode(room.trim())}" else "")
 
-    fun inviteText(code: String, server: String) =
-        "Gabung walkie-talkie keluarga di Raka PTT.\nKode undangan: ${prettyCode(code)}\nKetuk: ${inviteLink(code, server)}"
+    fun inviteText(code: String, server: String, room: String = "") =
+        "Gabung walkie-talkie keluarga di Raka PTT." +
+            (if (room.isNotBlank()) "\nRoom: ${room.trim()}" else "") +
+            "\nKode undangan: ${prettyCode(code)}\nKetuk: ${inviteLink(code, server, room)}"
+
+    // ---------- Nama room ----------
+
+    private fun names(p: SharedPreferences): org.json.JSONObject =
+        try { org.json.JSONObject(p.getString(KEY_ROOM_NAMES, "{}") ?: "{}") } catch (e: Exception) { org.json.JSONObject() }
+
+    fun cleanRoomName(raw: String?) = raw.orEmpty().filter { it >= ' ' }.trim().take(ROOM_NAME_MAX)
+
+    /** Nama yang diberikan untuk room ini, atau "" bila belum diberi nama. */
+    fun roomName(p: SharedPreferences, code: String): String = cleanRoomName(names(p).optString(code, ""))
+
+    /** Nama untuk ditampilkan: nama room, atau "Room XXXX" dari 4 huruf awal kode. */
+    fun roomLabel(p: SharedPreferences, code: String): String =
+        roomName(p, code).ifEmpty { "Room " + code.take(4) }
+
+    fun setRoomName(p: SharedPreferences, code: String, name: String) {
+        if (!isCodeValid(code)) return
+        val n = names(p)
+        val clean = cleanRoomName(name)
+        if (clean.isEmpty()) n.remove(code) else n.put(code, clean)
+        p.edit().putString(KEY_ROOM_NAMES, n.toString()).apply()
+    }
+
+    /** Pakai nama dari undangan hanya bila room ini belum diberi nama di HP ini. */
+    fun suggestRoomName(p: SharedPreferences, code: String, name: String?) {
+        if (roomName(p, code).isEmpty() && cleanRoomName(name).isNotEmpty()) setRoomName(p, code, name!!)
+    }
 
     /** Room tersimpan, terbaru dulu (maks. 6). */
     fun rooms(p: SharedPreferences): List<String> =
@@ -71,5 +103,6 @@ object PttPrefs {
 
     fun forgetRoom(p: SharedPreferences, code: String) {
         p.edit().putString(KEY_ROOMS, rooms(p).filter { it != code }.joinToString(",")).apply()
+        setRoomName(p, code, "")
     }
 }
