@@ -1,0 +1,700 @@
+package com.rakahub.ptt
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+/**
+ * Raka PTT: walkie-talkie keluarga. Satu layar yang isinya berganti (mulai, room, gabung, bicara),
+ * dengan dua skin: Doodle (coretan warna-warni) dan Dot Matrix (titik-titik di atas gradasi hangat).
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var prefs: SharedPreferences
+    private val http = OkHttpClient()
+    private var screen = "start"
+    private var prefillCode: String = ""
+
+    // Bagian layar bicara yang diperbarui dari keadaan PttService
+    private var talkView: TalkButtonView? = null
+    private var statusView: TextView? = null
+    private var onlineView: TextView? = null
+    private var membersBox: LinearLayout? = null
+    private var lastMembers: List<String> = emptyList()
+    private var lastTalker: String? = null
+    private var lastMeTalking = false
+
+    private val doodle get() = PttPrefs.skin(prefs) == PttPrefs.SKIN_DOODLE
+
+    // ---------- Warna & huruf ----------
+
+    private val white = 0xFFF2EEEA.toInt()
+    private val muted = 0xFFA8A29E.toInt()
+    private val orange = 0xFFFF4D1F.toInt()
+    private val card = 0xFF1B1B1B.toInt()
+    private val peachInk = 0xFF2A1E18.toInt()
+
+    private val fontDoto by lazy { font("fonts/Doto.ttf", Typeface.MONOSPACE) }
+    private val fontMono by lazy { font("fonts/SpaceMono-Regular.ttf", Typeface.MONOSPACE) }
+    private val fontMonoBold by lazy { font("fonts/SpaceMono-Bold.ttf", Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)) }
+    private val fontHand by lazy { font("fonts/GochiHand.ttf", Typeface.DEFAULT) }
+
+    private fun font(path: String, fallback: Typeface): Typeface =
+        try { Typeface.createFromAsset(assets, path) } catch (e: Exception) { fallback }
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private fun dpi(v: Int) = dp(v.toFloat()).toInt()
+
+    private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            PttService.connect(this)
+        } else {
+            toast("Izin mikrofon diperlukan untuk bicara")
+        }
+    }
+
+    // ---------- Siklus hidup ----------
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = PttPrefs.get(this)
+        if (!handleInvite(intent)) {
+            if (PttPrefs.hasFamily(prefs) && PttPrefs.name(prefs).isNotEmpty()) showTalk() else showStart()
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                PttService.state.collect { render(it) }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleInvite(intent)
+    }
+
+    /** rakaptt://join?c=KODE&s=wss://server dari link undangan. */
+    private fun handleInvite(i: Intent?): Boolean {
+        val data: Uri = i?.data ?: return false
+        if (data.scheme != "rakaptt") return false
+        val code = PttPrefs.normalizeCode(data.getQueryParameter("c").orEmpty())
+        val srv = data.getQueryParameter("s").orEmpty()
+        if (PttPrefs.isServerValid(srv)) prefs.edit().putString(PttPrefs.KEY_SERVER, srv).apply()
+        prefillCode = code
+        showJoin()
+        return true
+    }
+
+    // Tombol volume bawah = tombol bicara saat di layar bicara
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && screen == "talk" && PttService.state.value.connected) {
+            if (event.repeatCount == 0) PttService.pressTalk()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && screen == "talk" && PttService.state.value.connected) {
+            PttService.releaseTalk()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!goBack()) @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /** Kembali satu layar di dalam aplikasi; false kalau sudah di layar pertama. */
+    private fun goBack(): Boolean {
+        when (screen) {
+            "room" -> if (PttPrefs.hasFamily(prefs)) showTalk() else showStart()
+            "join" -> showStart()
+            else -> return false
+        }
+        return true
+    }
+
+    // ---------- Kerangka layar ----------
+
+    private fun frame(): Pair<ScrollView, LinearLayout> {
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            background = if (doodle) GradientDrawable().apply { setColor(Color.BLACK) } else GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFFEDBE98.toInt(), 0xFFB98E74.toInt(), 0xFF4A403B.toInt(), 0xFF1F1D1C.toInt())
+            )
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(22), dpi(18), dpi(22), dpi(24))
+        }
+        scroll.addView(col, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        window.statusBarColor = if (doodle) Color.BLACK else 0xFFEDBE98.toInt()
+        window.navigationBarColor = if (doodle) Color.BLACK else 0xFF1F1D1C.toInt()
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !doodle
+        return scroll to col
+    }
+
+    private fun show(name: String, root: View) {
+        screen = name
+        talkView = null; statusView = null; onlineView = null; membersBox = null
+        setContentView(root)
+    }
+
+    private fun spacer(h: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dpi(h)) }
+    private fun grow() = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) }
+
+    private fun LinearLayout.add(v: View, h: Int = ViewGroup.LayoutParams.WRAP_CONTENT, topDp: Int = 0, w: Int = ViewGroup.LayoutParams.MATCH_PARENT): View {
+        addView(v, LinearLayout.LayoutParams(w, h).apply { topMargin = dpi(topDp) })
+        return v
+    }
+
+    private fun text(s: String, sp: Float, color: Int, tf: Typeface, caps: Boolean = false) = TextView(this).apply {
+        text = s
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        setTextColor(color)
+        typeface = tf
+        isAllCaps = caps
+        setLineSpacing(0f, 1.15f)
+    }
+
+    /** Teks besar: huruf titik (Dot) atau huruf doodle. */
+    private fun display(s: String, sizeDp: Float, color: Int = peachInk, offset: Int = 0, single: Int? = null): View =
+        if (doodle) DoodleTextView(this).apply { text = s; sizePx = dp(sizeDp); this.offset = offset; this.single = single; contentDescription = s }
+        else text(s, sizeDp * 0.85f, color, fontDoto).apply {
+            if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
+            letterSpacing = 0.03f
+        }
+
+    private fun body(s: String, color: Int = if (doodle) 0xFFBDBDBD.toInt() else peachInk) =
+        if (doodle) text(s, 19f, color, fontHand) else text(s, 13f, color, fontMono)
+
+    private fun label(s: String) =
+        if (doodle) text(s, 18f, 0xFFBDBDBD.toInt(), fontHand)
+        else text(s, 12f, muted, fontMonoBold, caps = true).apply { letterSpacing = 0.06f }
+
+    /** Kartu gelap (Dot) atau wadah polos (Doodle). */
+    private fun box(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        if (!doodle) {
+            background = GradientDrawable().apply { setColor(card); cornerRadius = dp(22f) }
+            setPadding(dpi(18), dpi(16), dpi(18), dpi(18))
+            elevation = dp(8f)
+        }
+    }
+
+    private fun button(s: String, color: Int, filled: Boolean, seed: Int, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = s
+            gravity = Gravity.CENTER
+            isClickable = true; isFocusable = true
+            minHeight = dpi(58)
+            setPadding(dpi(18), dpi(10), dpi(18), dpi(10))
+            if (doodle) {
+                typeface = fontHand
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
+                setTextColor(if (filled) Color.BLACK else Color.WHITE)
+                background = SketchDrawable("pill", color, if (filled) color else null, dp(2f), seed)
+            } else {
+                typeface = fontMonoBold
+                isAllCaps = true
+                letterSpacing = 0.04f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextColor(if (filled) card else white)
+                background = GradientDrawable().apply { setColor(if (filled) color else card); cornerRadius = dp(22f) }
+            }
+            setOnClickListener { onClick() }
+        }
+
+    private fun input(value: String, hint: String, big: Boolean, seed: Int): EditText = EditText(this).apply {
+        setText(value)
+        this.hint = hint
+        setSingleLine()
+        minHeight = dpi(if (big) 64 else 58)
+        setPadding(dpi(20), 0, dpi(20), 0)
+        if (doodle) {
+            typeface = fontHand
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 27f else 24f)
+            setTextColor(Color.WHITE); setHintTextColor(0xFF6B6B6B.toInt())
+            background = SketchDrawable("pill", 0xFF5A5A5A.toInt(), null, dp(1.8f), seed)
+        } else {
+            typeface = fontDoto
+            if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 26f else 26f)
+            setTextColor(white); setHintTextColor(0xFF5A5552.toInt())
+            background = GradientDrawable().apply {
+                setColor(0xFF141414.toInt()); cornerRadius = dp(14f)
+                setStroke(dpi(2), 0xFF4A4644.toInt(), dp(6f), dp(4f))
+            }
+        }
+    }
+
+    /** Tombol ikon kecil bulat (kembali, undang, ganti skin). */
+    private fun iconButton(kind: String, desc: String, seed: Int, onClick: () -> Unit): View = View(this).apply {
+        contentDescription = desc
+        isClickable = true; isFocusable = true
+        val iconColor = if (doodle) Color.WHITE else white
+        background = if (doodle) android.graphics.drawable.LayerDrawable(arrayOf(
+            SketchDrawable("circle", 0xFF5A5A5A.toInt(), null, dp(1.6f), seed),
+            SketchDrawable(kind, iconColor, null, dp(2.6f), seed + 1)
+        )).apply { setLayerInset(1, dpi(13), dpi(13), dpi(13), dpi(13)) }
+        else android.graphics.drawable.LayerDrawable(arrayOf(
+            GradientDrawable().apply { setColor(card); cornerRadius = dp(16f) },
+            SketchDrawable(kind, iconColor, null, dp(2.4f), seed + 1, 0f)
+        )).apply { setLayerInset(1, dpi(13), dpi(13), dpi(13), dpi(13)) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun row(vararg views: View, gravity: Int = Gravity.CENTER_VERTICAL): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        this.gravity = gravity
+        views.forEach { addView(it) }
+    }
+
+    private fun sized(v: View, wDp: Int, hDp: Int): View { v.layoutParams = LinearLayout.LayoutParams(dpi(wDp), dpi(hDp)); return v }
+
+    private fun skinToggle(): View = row(
+        sized(iconButton("palette", "Ganti skin", 70) { switchSkin() }, 48, 48),
+        text(if (doodle) "  Skin: Doodle" else "  SKIN: DOT", if (doodle) 18f else 12f, if (doodle) 0xFFBDBDBD.toInt() else peachInk,
+            if (doodle) fontHand else fontMonoBold).apply { setOnClickListener { switchSkin() } }
+    )
+
+    private fun switchSkin() {
+        prefs.edit().putString(PttPrefs.KEY_SKIN, if (doodle) PttPrefs.SKIN_DOT else PttPrefs.SKIN_DOODLE).apply()
+        when (screen) {
+            "talk" -> showTalk()
+            "room" -> showRoom()
+            "join" -> showJoin()
+            else -> showStart()
+        }
+    }
+
+    // ---------- Layar 1: mulai ----------
+
+    private fun showStart() {
+        val (root, col) = frame()
+        col.add(row(skinToggle(), gravity = Gravity.END or Gravity.CENTER_VERTICAL))
+        if (doodle) {
+            val hero = FrameLayout(this).apply {
+                background = SketchDrawable("circle", 0xFF4A4A4A.toInt(), null, dp(1.6f), 2)
+                setOnLongClickListener { askServer(); true }
+            }
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            inner.addView(display("RAKA", 60f))
+            inner.addView(display("PTT", 34f, offset = 4))
+            hero.addView(inner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            col.add(hero, dpi(260), 8, dpi(260)).let { (it.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL }
+            col.add(text("Walkie-talkie keluarga, cukup satu tombol.", 29f, Color.WHITE, fontHand), topDp = 18)
+        } else {
+            col.add(display("RAKA PTT", 60f).apply { setOnLongClickListener { askServer(); true } }, topDp = 18)
+            col.add(text("Walkie-talkie keluarga", 21f, 0xFF3B2A21.toInt(), fontDoto).apply {
+                if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 700"
+            }, topDp = 4)
+            col.add(body("●  Siap terhubung"), topDp = 8)
+        }
+
+        val nameBox = box()
+        nameBox.add(label(if (doodle) "Nama Anda" else "01  Nama Anda"))
+        val name = input(PttPrefs.name(prefs), "Contoh: Ayah", false, 8).apply {
+            filters = arrayOf(InputFilter.LengthFilter(20))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        nameBox.add(name, topDp = 8)
+        col.add(nameBox, topDp = 22)
+
+        col.addView(grow())
+        col.addView(spacer(24))
+        col.add(button("Buat room keluarga", if (doodle) 0xFFFF9F1C.toInt() else orange, true, 11) {
+            if (saveName(name)) createRoom()
+        })
+        col.add(button("Gabung pakai kode", if (doodle) Color.WHITE else card, false, 13) {
+            if (saveName(name)) showJoin()
+        }, topDp = 12)
+        col.add(body("Hanya pemegang kode undangan yang bisa masuk room Anda.",
+            if (doodle) 0xFF8F8F8F.toInt() else muted), topDp = 14)
+        show("start", root)
+    }
+
+    private fun saveName(field: EditText): Boolean {
+        val n = field.text.toString().trim()
+        if (n.isEmpty()) { field.error = "Isi nama dulu"; field.requestFocus(); return false }
+        prefs.edit().putString(PttPrefs.KEY_NAME, n).apply()
+        return true
+    }
+
+    // ---------- Layar 2: room siap / undang ----------
+
+    private fun showRoom() {
+        val code = PttPrefs.code(prefs)
+        val srv = PttPrefs.server(prefs)
+        val (root, col) = frame()
+        col.add(row(sized(iconButton("back", "Kembali", 21) { goBack() }, 50, 50)))
+        if (doodle) {
+            col.add(text("Room keluarga sudah siap.", 30f, Color.WHITE, fontHand), topDp = 16)
+            col.add(body("Bagikan link undangan. Yang mengetuknya langsung masuk."), topDp = 4)
+        } else {
+            col.add(display("ROOM SIAP", 40f), topDp = 16)
+            col.add(body("Kirim link undangan ke grup WhatsApp keluarga."), topDp = 4)
+        }
+
+        val qrBox = box().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        if (!doodle) qrBox.add(label("01  Pindai untuk gabung"))
+        val qr = QrView(this).apply {
+            dots = !doodle
+            onColor = Color.WHITE
+            accent = if (doodle) Color.WHITE else orange
+            offColor = if (doodle) Color.TRANSPARENT else 0xFF2C2A29.toInt()
+            content = PttPrefs.inviteLink(code, srv)
+            contentDescription = "Kode QR undangan"
+        }
+        qrBox.add(qr, dpi(190), 12, dpi(190))
+        col.add(qrBox, topDp = 18)
+
+        val codeBox = box()
+        codeBox.add(label(if (doodle) "Kode undangan" else "02  Kode undangan"))
+        if (doodle) {
+            val chunks = code.chunked(4)
+            val r = row(gravity = Gravity.CENTER)
+            chunks.forEachIndexed { i, c -> r.addView(display(c, 34f, offset = i * 2)) }
+            codeBox.add(r, topDp = 4)
+        } else {
+            codeBox.add(display(PttPrefs.prettyCode(code), 30f, white), topDp = 8)
+        }
+        codeBox.add(button("Salin kode", if (doodle) 0xFF5A5A5A.toInt() else 0xFF2A2827.toInt(), false, 24) {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm.setPrimaryClip(ClipData.newPlainText("Kode undangan", PttPrefs.prettyCode(code)))
+            toast("Kode disalin")
+        }, topDp = 10)
+        col.add(codeBox, topDp = 12)
+
+        col.addView(grow())
+        col.addView(spacer(18))
+        col.add(button("Bagikan link undangan", if (doodle) 0xFF2ECC71.toInt() else orange, true, 28) { share(code, srv) })
+        col.add(button("Masuk ke room", if (doodle) Color.WHITE else card, false, 30) { showTalk() }, topDp = 12)
+        show("room", root)
+    }
+
+    private fun share(code: String, srv: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, PttPrefs.inviteText(code, srv))
+        startActivity(Intent.createChooser(send, "Bagikan undangan"))
+    }
+
+    // ---------- Layar 3: gabung ----------
+
+    private fun showJoin() {
+        val (root, col) = frame()
+        col.add(row(sized(iconButton("back", "Kembali", 31) { goBack() }, 50, 50)))
+        col.add(display("GABUNG", 48f, offset = 3), topDp = 16)
+        col.add(body("Ketik kode dari orang tua. Kalau dapat link undangan, cukup ketuk link itu."), topDp = 8)
+
+        val needName = PttPrefs.name(prefs).isEmpty()
+        val nameField = input(PttPrefs.name(prefs), "Nama Anda", false, 39)
+        if (needName) {
+            val nb = box()
+            nb.add(label(if (doodle) "Nama Anda" else "01  Nama Anda"))
+            nb.add(nameField, topDp = 8)
+            col.add(nb, topDp = 18)
+        }
+
+        val cb = box()
+        cb.add(label(if (doodle) "Kode undangan" else (if (needName) "02" else "01") + "  Kode undangan"))
+        val codeField = input(
+            if (prefillCode.isNotEmpty()) PttPrefs.prettyCode(prefillCode) else "", "K7QM-4XRP-9TBW", true, 33
+        ).apply {
+            gravity = Gravity.CENTER
+            filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(16))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        cb.add(codeField, topDp = 10)
+        val check = body("", if (doodle) 0xFF2ECC71.toInt() else 0xFF6FD99A.toInt())
+        cb.add(check, topDp = 8)
+        fun validate() {
+            val c = PttPrefs.normalizeCode(codeField.text.toString())
+            check.text = when {
+                c.isEmpty() -> ""
+                PttPrefs.isCodeValid(c) -> "✓ Kode lengkap, siap gabung"
+                c.length < PttPrefs.CODE_LEN -> "${PttPrefs.CODE_LEN - c.length} huruf lagi"
+                else -> "Kode tidak dikenali"
+            }
+        }
+        codeField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = validate()
+        })
+        validate()
+        cb.add(button("Tempel dari clipboard", if (doodle) 0xFF5A5A5A.toInt() else 0xFF2A2827.toInt(), false, 35) {
+            val clip = getSystemService(ClipboardManager::class.java).primaryClip
+            val t = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            val found = Regex("[2-9A-HJKMNP-Z]{4}-?[2-9A-HJKMNP-Z]{4}-?[2-9A-HJKMNP-Z]{4}").find(t.uppercase())?.value
+            if (found != null) codeField.setText(PttPrefs.prettyCode(PttPrefs.normalizeCode(found))) else toast("Tidak ada kode di clipboard")
+        }, topDp = 10)
+        col.add(cb, topDp = 14)
+
+        col.addView(grow())
+        col.addView(spacer(18))
+        val who = PttPrefs.name(prefs).ifEmpty { "anggota" }
+        col.add(button("Gabung sebagai $who", if (doodle) 0xFF1EA7FF.toInt() else orange, true, 37) {
+            if (needName && !saveName(nameField)) return@button
+            val c = PttPrefs.normalizeCode(codeField.text.toString())
+            if (!PttPrefs.isCodeValid(c)) { toast("Kode undangan harus 12 huruf"); return@button }
+            if (PttPrefs.hasFamily(prefs) && PttPrefs.code(prefs) != c) PttService.disconnect(this)
+            prefs.edit().putString(PttPrefs.KEY_CODE, c).apply()
+            prefillCode = ""
+            showTalk()
+        })
+        show("join", root)
+    }
+
+    // ---------- Layar 4: bicara ----------
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showTalk() {
+        val (root, col) = frame()
+        val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        title.addView(
+            if (doodle) text("Room keluarga", 25f, Color.WHITE, fontHand)
+            else display("KELUARGA", 28f)
+        )
+        val online = body("Menghubungkan…", if (doodle) 0xFF2ECC71.toInt() else peachInk)
+        title.addView(online)
+        onlineView = online
+        val header = row(
+            sized(iconButton("exit", "Keluar room", 41) { confirmLeave() }, 50, 50),
+            title.also { it.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dpi(14) } },
+            sized(iconButton("people", "Undang anggota", 44) { showRoom() }, 50, 50)
+        )
+        col.add(header)
+
+        val mb = box()
+        if (!doodle) mb.add(label("01  Anggota"))
+        val members = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(members) }
+        mb.add(hs, topDp = 8)
+        membersBox = members
+        col.add(mb, topDp = 18)
+
+        val sb = box()
+        if (!doodle) sb.add(label("02  Kanal"))
+        val status = if (doodle) text("Siap bicara", 24f, Color.WHITE, fontHand)
+            else text("SIAP_", 28f, white, fontDoto).apply { if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900" }
+        sb.add(status, topDp = 4)
+        statusView = status
+        col.add(sb, topDp = 12)
+
+        val talk = TalkButtonView(this, doodle, resources.displayMetrics.density)
+        talk.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; startTalkOrConnect() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; PttService.releaseTalk() }
+            }
+            true
+        }
+        talkView = talk
+        col.addView(grow())
+        val holder = FrameLayout(this)
+        holder.addView(talk, FrameLayout.LayoutParams(dpi(300), dpi(300), Gravity.CENTER))
+        col.add(holder, dpi(310), 12)
+        col.addView(grow())
+        col.add(body("Tahan lingkaran untuk bicara. Tombol volume bawah juga bisa.",
+            if (doodle) 0xFF8F8F8F.toInt() else muted).apply { gravity = Gravity.CENTER }, topDp = 8)
+        col.add(row(skinToggle(), gravity = Gravity.CENTER), topDp = 10)
+        show("talk", root)
+        render(PttService.state.value)
+        ensureConnected()
+    }
+
+    private fun startTalkOrConnect() {
+        if (PttService.state.value.connected) PttService.pressTalk() else ensureConnected()
+    }
+
+    private fun ensureConnected() {
+        val s = PttService.state.value
+        if (s.running) return
+        if (!PttPrefs.isServerValid(PttPrefs.server(prefs))) { askServer(); return }
+        val need = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) need += Manifest.permission.POST_NOTIFICATIONS
+        val missing = need.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) PttService.connect(this) else askPermissions.launch(missing.toTypedArray())
+        askBatteryOnce()
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun askBatteryOnce() {
+        if (prefs.getBoolean("asked_battery", false)) return
+        prefs.edit().putBoolean("asked_battery", true).apply()
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (e: Exception) { }
+    }
+
+    private fun confirmLeave() {
+        AlertDialog.Builder(this)
+            .setTitle("Keluar dari room?")
+            .setMessage("Anda perlu kode undangan lagi untuk masuk kembali.")
+            .setPositiveButton("Keluar") { _, _ ->
+                PttService.disconnect(this)
+                prefs.edit().remove(PttPrefs.KEY_CODE).apply()
+                showStart()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun render(s: PttState) {
+        if (screen != "talk") return
+        talkView?.talking = s.meTalking
+        talkView?.listening = s.talker != null
+        onlineView?.text = when {
+            s.connected -> "${s.members.size} orang online"
+            s.running -> "Menghubungkan…"
+            else -> "Belum terhubung, ketuk lingkaran"
+        }
+        val msg = when {
+            s.meTalking -> if (doodle) "Anda sedang bicara…" else "ON AIR..."
+            s.waiting -> if (doodle) "Meminta giliran…" else "TUNGGU..."
+            s.talker != null -> if (doodle) "${s.talker} sedang bicara" else "${s.talker} BICARA".uppercase()
+            s.message != null && !s.connected -> s.message
+            s.connected -> if (doodle) "Siap bicara" else "SIAP_"
+            else -> if (doodle) "Belum terhubung" else "OFFLINE"
+        }
+        statusView?.text = msg
+        if (s.members != lastMembers || s.talker != lastTalker || s.meTalking != lastMeTalking) {
+            lastMembers = s.members; lastTalker = s.talker; lastMeTalking = s.meTalking
+            renderMembers(s)
+        }
+    }
+
+    private fun renderMembers(s: PttState) {
+        val box = membersBox ?: return
+        box.removeAllViews()
+        val me = PttPrefs.name(prefs)
+        val names = s.members.ifEmpty { listOf(me) }
+        names.forEachIndexed { i, n ->
+            val active = (n == s.talker) || (n == me && s.meTalking)
+            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val initial = n.trim().take(1).uppercase().ifEmpty { "?" }
+            val avatar = FrameLayout(this)
+            if (doodle) {
+                avatar.background = SketchDrawable("circle", if (active) 0xFFFF9F1C.toInt() else 0xFF4A4A4A.toInt(), null, dp(if (active) 3f else 1.6f), 50 + i)
+                avatar.addView(DoodleTextView(this).apply { text = initial; sizePx = dp(24f); single = Doodle.PALETTE[i % Doodle.PALETTE.size] },
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            } else {
+                avatar.background = if (active) GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dpi(3), orange) }
+                    else DotRingDrawable(0xFF6B6562.toInt(), dp(3f), dp(6f))
+                avatar.addView(text(initial, 22f, if (active) orange else white, fontDoto).apply {
+                    if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            }
+            cell.addView(avatar, LinearLayout.LayoutParams(dpi(56), dpi(56)))
+            cell.addView((if (doodle) text(n, 16f, if (active) 0xFFFF9F1C.toInt() else 0xFFBDBDBD.toInt(), fontHand)
+                else text(n, 11f, if (active) orange else muted, fontMono)).apply { maxLines = 1; gravity = Gravity.CENTER })
+            box.addView(cell, LinearLayout.LayoutParams(dpi(74), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    // ---------- Buat room ----------
+
+    private fun createRoom(key: String = "") {
+        val srv = PttPrefs.server(prefs)
+        if (!PttPrefs.isServerValid(srv)) { askServer { createRoom() }; return }
+        toast("Membuat room…")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val body = JSONObject().put("key", key).toString().toRequestBody("application/json".toMediaType())
+                    val req = Request.Builder().url(PttPrefs.httpBase(srv) + "/family").post(body).build()
+                    http.newCall(req).execute().use { res ->
+                        val json = JSONObject(res.body?.string().orEmpty().ifEmpty { "{}" })
+                        when {
+                            res.isSuccessful -> Result.success(json.getString("code"))
+                            res.code == 403 -> Result.failure(SecurityException(json.optString("error")))
+                            else -> Result.failure(Exception(json.optString("error", "HTTP ${res.code}")))
+                        }
+                    }
+                } catch (e: Exception) { Result.failure(e) }
+            }
+            result.onSuccess { code ->
+                PttService.disconnect(this@MainActivity)
+                prefs.edit().putString(PttPrefs.KEY_CODE, PttPrefs.normalizeCode(code)).apply()
+                showRoom()
+            }.onFailure { e ->
+                if (e is SecurityException) askText("Kunci pembuat", "Server ini meminta kunci untuk membuat room.", "") { createRoom(it) }
+                else toast("Gagal membuat room: ${e.message ?: "periksa internet"}")
+            }
+        }
+    }
+
+    // ---------- Pengaturan server (tersembunyi: tekan lama judul) ----------
+
+    private fun askServer(then: (() -> Unit)? = null) {
+        askText("Alamat server", "Alamat server room keluarga (wss://…). Sama untuk semua anggota.", PttPrefs.server(prefs)) { v ->
+            if (!PttPrefs.isServerValid(v)) { toast("Alamat harus diawali wss://"); return@askText }
+            prefs.edit().putString(PttPrefs.KEY_SERVER, v.trim()).apply()
+            then?.invoke()
+        }
+    }
+
+    private fun askText(title: String, message: String, value: String, onOk: (String) -> Unit) {
+        val field = EditText(this).apply { setText(value); setSingleLine() }
+        val wrap = FrameLayout(this).apply { setPadding(dpi(20), dpi(8), dpi(20), 0); addView(field) }
+        AlertDialog.Builder(this)
+            .setTitle(title).setMessage(message).setView(wrap)
+            .setPositiveButton("Simpan") { _, _ -> onOk(field.text.toString().trim()) }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+}
