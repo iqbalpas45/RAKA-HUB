@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undangan keluarga · Raka Hub</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--soft:#f3f6f4;--line:#e3e9e6;--ink:#0f1a15;--mu:#5d6b64;--g:#12a150;--g2:#0e8a44;--gsoft:#e3f6ea}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:linear-gradient(180deg,var(--gsoft),#fff 60%);color:var(--ink);font:16px/1.6 "Plus Jakarta Sans",system-ui,sans-serif;display:grid;place-items:center;padding:24px 16px}
+.card{width:100%;max-width:420px;background:#fff;border-radius:32px;padding:32px 24px;box-shadow:0 24px 60px rgba(15,26,21,.12);text-align:center}
+.mark{width:56px;height:56px;border-radius:18px;background:var(--g);display:grid;place-items:center;margin:0 auto 18px}
+h1{font-size:28px;line-height:1.1;margin:0 0 8px;letter-spacing:-.02em}
+p{color:var(--mu);margin:0 0 22px}
+.code{font:800 26px/1 ui-monospace,Menlo,monospace;letter-spacing:.06em;background:var(--soft);border-radius:18px;padding:18px 10px;margin-bottom:10px}
+.copy{border:0;background:none;color:var(--g2);font:600 14px "Plus Jakarta Sans",sans-serif;min-height:44px;cursor:pointer}
+.btn{display:flex;align-items:center;justify-content:center;height:56px;border-radius:999px;background:var(--ink);color:#fff;text-decoration:none;font-weight:700;margin-top:14px}
+.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+ol{text-align:left;color:var(--mu);font-size:14px;padding-left:20px;margin:22px 0 0}
+li{margin-bottom:6px}
+.bad{color:#9a3412}
+a:focus-visible,button:focus-visible{outline:3px solid var(--g);outline-offset:3px}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="mark"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></div>
+  <h1 id="t">Anda diundang ke PTT keluarga</h1>
+  <p id="d">Buka undangan ini di HP Android yang sudah terpasang Raka Hub.</p>
+  <div class="code" id="code">····-····-····</div>
+  <button class="copy" id="copy" type="button">Salin kode</button>
+  <a class="btn" id="open" href="#">Buka di Raka Hub</a>
+  <a class="btn ghost" href="https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk">Belum punya? Unduh Raka Hub</a>
+  <ol>
+    <li>Pasang Raka Hub, lalu buka menu PTT.</li>
+    <li>Tekan "Buka di Raka Hub" di atas, atau ketik kodenya di kolom Gabung.</li>
+    <li>Isi nama Anda, lalu tekan Hubungkan.</li>
+  </ol>
+</main>
+<script>
+{
+const ALPHA="23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const h=new URLSearchParams(location.hash.slice(1));
+const raw=(h.get('c')||'').toUpperCase().replace(/[^0-9A-Z]/g,'');
+const srv=(h.get('s')||'').trim();
+const ok=raw.length===12&&[...raw].every(ch=>ALPHA.includes(ch));
+const pretty=raw.match(/.{1,4}/g)?.join('-')||'';
+const $=id=>document.getElementById(id);
+if(!ok){
+  $('t').textContent='Undangan tidak lengkap';
+  $('d').textContent='Link ini tidak berisi kode undangan yang benar. Minta link baru ke anggota keluarga.';
+  $('d').className='bad';
+  $('code').style.display=$('copy').style.display=$('open').style.display='none';
+}else{
+  $('code').textContent=pretty;
+  const q='c='+encodeURIComponent(pretty)+(/^wss?:\/\//.test(srv)?'&s='+encodeURIComponent(srv):'');
+  const fallback=encodeURIComponent('https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk');
+  const isAndroid=/Android/i.test(navigator.userAgent);
+  $('open').href=isAndroid
+    ?'intent://join?'+q+'#Intent;scheme=rakahub;package=com.example.eyeguardmini;S.browser_fallback_url='+fallback+';end'
+    :'rakahub://join?'+q;
+  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(pretty);$('copy').textContent='Kode disalin'}catch(e){$('copy').textContent='Salin manual: '+pretty}};
+}
+}
+</script>
+</body>
+</html>
