@@ -208,7 +208,7 @@ setInterval(() => {
     ws.isAlive = false;
     ws.ping();
   }
-}, 25_000);
+}, 50_000); // hemat baterai klien: jarang membangunkan radio HP
 
 module.exports = { newCode, verify, normalize };
 
