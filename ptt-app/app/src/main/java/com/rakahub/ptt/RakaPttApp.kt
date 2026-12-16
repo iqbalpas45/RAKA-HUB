@@ -35,8 +35,17 @@ class RakaPttApp : Application() {
         scope.launch {
             var last: PttState? = null
             PttService.state.collect { s ->
-                try { PttWidget.refresh(this@RakaPttApp, s) } catch (e: Exception) { }
-                IncomingAlert.onState(this@RakaPttApp, last, s)
+                try { PttWidget.refresh(this@RakaPttApp) } catch (e: Exception) { }
+                IncomingAlert.onState(this@RakaPttApp, last, s, second = false)
+                last = s
+            }
+        }
+        // Room kedua (tombol B di widget)
+        scope.launch {
+            var last: PttState? = null
+            PttService.second.collect { s ->
+                try { PttWidget.refresh(this@RakaPttApp) } catch (e: Exception) { }
+                IncomingAlert.onState(this@RakaPttApp, last, s, second = true)
                 last = s
             }
         }

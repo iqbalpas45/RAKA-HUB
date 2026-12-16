@@ -24,15 +24,15 @@ object IncomingAlert {
     private var appCtx: Context? = null
     private val cancelLater = Runnable { appCtx?.let { cancel(it) } }
 
-    fun onState(ctx: Context, old: PttState?, s: PttState) {
+    fun onState(ctx: Context, old: PttState?, s: PttState, second: Boolean = false) {
         appCtx = ctx.applicationContext
-        if (!s.running) { cancel(ctx); return }
+        if (!s.running) { if (!second) cancel(ctx); return }
         val startedTalking = s.talker != null && old?.talker != s.talker
         if (startedTalking) {
             handler.removeCallbacks(cancelLater)
             // Aplikasi sedang terlihat (layar bicara atau popup): cukup tampilan itu sendiri
             if (RakaPttApp.visible > 0) return
-            show(ctx, s.talker!!)
+            show(ctx, s.talker!!, PttPrefs.roomLabel(PttPrefs.get(ctx), s.code), second)
         } else if (s.talker == null && old?.talker != null) {
             // Beri waktu untuk membalas sebelum notifikasi hilang
             handler.removeCallbacks(cancelLater)
@@ -46,7 +46,7 @@ object IncomingAlert {
     }
 
     @SuppressLint("MissingPermission")
-    private fun show(ctx: Context, talker: String) {
+    private fun show(ctx: Context, talker: String, room: String, second: Boolean) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
@@ -62,11 +62,12 @@ object IncomingAlert {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = Intent(ctx, IncomingActivity::class.java)
             .putExtra(IncomingActivity.EXTRA_TALKER, talker)
+            .putExtra(IncomingActivity.EXTRA_SECOND, second)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pi = PendingIntent.getActivity(ctx, 31, open, flags)
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("$talker memanggil")
+            .setContentTitle("$talker memanggil · $room")
             .setContentText("Ketuk Jawab untuk membalas dengan tombol PTT")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)

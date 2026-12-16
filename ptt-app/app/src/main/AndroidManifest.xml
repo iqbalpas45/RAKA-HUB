@@ -50,6 +50,15 @@
             android:screenOrientation="portrait"
             android:taskAffinity="com.rakahub.ptt.incoming" />
 
+        <!-- Tombol widget "Lanjut": tak terlihat, hanya menyambungkan layanan lalu menutup diri -->
+        <activity
+            android:name=".WidgetActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.rakahub.ptt.widget"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
             android:name=".PttWidget"
             android:exported="false"

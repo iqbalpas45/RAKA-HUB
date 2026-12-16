@@ -31,6 +31,8 @@ class IncomingActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_TALKER = "talker"
+        /** true = panggilan dari room kedua (tombol B), balasan dikirim ke room itu. */
+        const val EXTRA_SECOND = "second"
         private const val IDLE_CLOSE_MS = 45_000L
     }
 
@@ -40,6 +42,10 @@ class IncomingActivity : ComponentActivity() {
     private lateinit var statusView: TextView
     private lateinit var talk: TalkButtonView
     private var lastTalker: String? = null
+    private var second = false
+    private lateinit var roomView: TextView
+    private var collectJob: kotlinx.coroutines.Job? = null
+    private val roomFlow get() = if (second) PttService.second else PttService.state
     private var doodle = true
 
     private val dp get() = resources.displayMetrics.density
@@ -64,6 +70,7 @@ class IncomingActivity : ComponentActivity() {
         window.navigationBarColor = Color.BLACK
         doodle = PttPrefs.skin(PttPrefs.get(this)) == PttPrefs.SKIN_DOODLE
         lastTalker = intent?.getStringExtra(EXTRA_TALKER)
+        second = intent?.getBooleanExtra(EXTRA_SECOND, false) == true
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val col = LinearLayout(this).apply {
@@ -74,6 +81,14 @@ class IncomingActivity : ComponentActivity() {
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
 
         col.addView(DoodleTextView(this).apply { text = "PANGGILAN PTT"; sizePx = 22 * dp; offset = 2 })
+        roomView = TextView(this).apply {
+            typeface = hand
+            setTextColor(0xFFFF9F1C.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        col.addView(roomView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(6) })
 
         nameView = TextView(this).apply {
             typeface = hand
@@ -100,7 +115,7 @@ class IncomingActivity : ComponentActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true; talk.held = true
                     handler.removeCallbacks(closeIdle)
-                    PttService.pressTalk()
+                    if (second) PttService.pressTalkSecond() else PttService.pressTalk()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false; talk.held = false
@@ -133,9 +148,16 @@ class IncomingActivity : ComponentActivity() {
         setContentView(root)
         IncomingAlert.cancel(this)
 
-        lifecycleScope.launch {
+        watch()
+    }
+
+    /** Ikuti keadaan room yang memanggil (room utama atau room kedua). */
+    private fun watch() {
+        collectJob?.cancel()
+        roomView.text = PttPrefs.roomLabel(PttPrefs.get(this), roomFlow.value.code)
+        collectJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                PttService.state.collect { render(it) }
+                roomFlow.collect { render(it) }
             }
         }
     }
@@ -143,6 +165,8 @@ class IncomingActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_TALKER)?.let { lastTalker = it; nameView.text = it }
+        val s2 = intent.getBooleanExtra(EXTRA_SECOND, false)
+        if (s2 != second && !talk.held) { second = s2; watch() }
         IncomingAlert.cancel(this)
     }
 
@@ -154,6 +178,7 @@ class IncomingActivity : ComponentActivity() {
 
     private fun render(s: PttState) {
         if (!s.running) { finish(); return }
+        if (s.code.isNotEmpty()) roomView.text = PttPrefs.roomLabel(PttPrefs.get(this), s.code)
         if (s.talker != null) { lastTalker = s.talker; nameView.text = s.talker }
         talk.talking = s.meTalking
         talk.listening = s.talker != null
