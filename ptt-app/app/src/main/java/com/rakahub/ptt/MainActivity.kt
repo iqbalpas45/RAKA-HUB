@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private val http = OkHttpClient()
     private var screen = "start"
     private var prefillCode: String = ""
+    private var prefillRoom: String = ""
 
     // ---------- Scan QR undangan ----------
 
@@ -88,13 +89,18 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { PttPrefs.isServerValid(it) }
             ?.let { prefs.edit().putString(PttPrefs.KEY_SERVER, it).apply() }
         val raw = Regex("[?#&]c=([A-Za-z0-9-]+)").find(t)?.groupValues?.get(1) ?: t
-        return PttPrefs.normalizeCode(raw).takeIf { PttPrefs.isCodeValid(it) }
+        val code = PttPrefs.normalizeCode(raw).takeIf { PttPrefs.isCodeValid(it) } ?: return null
+        Regex("[?#&]n=([^&#]+)").find(t)?.groupValues?.get(1)
+            ?.let { PttPrefs.suggestRoomName(prefs, code, Uri.decode(it)) }
+        return code
     }
 
     // Bagian layar bicara yang diperbarui dari keadaan PttService
     private var talkView: TalkButtonView? = null
     private var pauseIcon: View? = null
     private var playIcon: View? = null
+    private var pausedBanner: View? = null
+    private var pausedLook: Boolean? = null
     private var hintView: TextView? = null
     private var statusView: TextView? = null
     private var onlineView: TextView? = null
@@ -225,6 +231,7 @@ class MainActivity : ComponentActivity() {
         val srv = data.getQueryParameter("s").orEmpty()
         if (PttPrefs.isServerValid(srv)) prefs.edit().putString(PttPrefs.KEY_SERVER, srv).apply()
         prefillCode = code
+        prefillRoom = PttPrefs.cleanRoomName(data.getQueryParameter("n"))
         showJoin()
         return true
     }
@@ -285,7 +292,7 @@ class MainActivity : ComponentActivity() {
 
     private fun show(name: String, root: View) {
         screen = name
-        talkView = null; pauseIcon = null; playIcon = null; hintView = null; statusView = null; onlineView = null; membersBox = null
+        talkView = null; pauseIcon = null; playIcon = null; pausedBanner = null; pausedLook = null; hintView = null; statusView = null; onlineView = null; membersBox = null
         setContentView(root)
     }
 
@@ -381,17 +388,24 @@ class MainActivity : ComponentActivity() {
     private fun iconButton(kind: String, desc: String, seed: Int, onClick: () -> Unit): View = View(this).apply {
         contentDescription = desc
         isClickable = true; isFocusable = true
-        val iconColor = if (doodle) Color.WHITE else white
-        background = if (doodle) android.graphics.drawable.LayerDrawable(arrayOf(
-            SketchDrawable("circle", 0xFF5A5A5A.toInt(), null, dp(1.6f), seed),
+        background = iconBg(kind, seed, null)
+        setOnClickListener { onClick() }
+    }
+
+    /** Latar tombol ikon; fill != null = tombol berwarna penuh (mis. kuning saat room dijeda). */
+    private fun iconBg(kind: String, seed: Int, fill: Int?): android.graphics.drawable.Drawable {
+        val iconColor = if (fill != null) 0xFF1A1600.toInt() else if (doodle) Color.WHITE else white
+        return if (doodle) android.graphics.drawable.LayerDrawable(arrayOf(
+            SketchDrawable("circle", fill ?: 0xFF5A5A5A.toInt(), fill, dp(if (fill != null) 2.4f else 1.6f), seed),
             SketchDrawable(kind, iconColor, null, dp(2.6f), seed + 1)
         )).apply { setLayerInset(1, dpi(13), dpi(13), dpi(13), dpi(13)) }
         else android.graphics.drawable.LayerDrawable(arrayOf(
-            GradientDrawable().apply { setColor(card); cornerRadius = dp(16f) },
+            GradientDrawable().apply { setColor(fill ?: card); cornerRadius = dp(16f) },
             SketchDrawable(kind, iconColor, null, dp(2.4f), seed + 1, 0f)
         )).apply { setLayerInset(1, dpi(13), dpi(13), dpi(13), dpi(13)) }
-        setOnClickListener { onClick() }
     }
+
+    private val pausedYellow = 0xFFFFD60A.toInt()
 
     private fun row(vararg views: View, gravity: Int = Gravity.CENTER_VERTICAL): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -466,7 +480,7 @@ class MainActivity : ComponentActivity() {
         }, topDp = 12)
         val saved = PttPrefs.rooms(prefs)
         if (saved.isNotEmpty()) {
-            col.add(button(if (saved.size == 1) "Masuk lagi ke room terakhir" else "Masuk ke room tersimpan (${saved.size})",
+            col.add(button(if (saved.size == 1) "Masuk lagi ke ${PttPrefs.roomLabel(prefs, saved[0])}" else "Masuk ke room tersimpan (${saved.size})",
                 if (doodle) 0xFF2ECC71.toInt() else card, false, 17) {
                 if (saveName(name)) { if (saved.size == 1) switchTo(saved[0]) else pickRoom() }
             }, topDp = 12)
@@ -491,13 +505,14 @@ class MainActivity : ComponentActivity() {
     private fun showRoom() {
         val code = PttPrefs.code(prefs)
         val srv = PttPrefs.server(prefs)
+        val roomName = PttPrefs.roomName(prefs, code)
         val (root, col) = frame()
         col.add(row(sized(iconButton("back", "Kembali", 21) { goBack() }, 50, 50)))
         if (doodle) {
-            col.add(text("Room keluarga sudah siap.", 30f, Color.WHITE, fontHand), topDp = 16)
+            col.add(text("Room \"${PttPrefs.roomLabel(prefs, code)}\" sudah siap.", 30f, Color.WHITE, fontHand), topDp = 16)
             col.add(body("Bagikan link undangan. Yang mengetuknya langsung masuk."), topDp = 4)
         } else {
-            col.add(display("ROOM SIAP", 40f), topDp = 16)
+            col.add(display(PttPrefs.roomLabel(prefs, code).uppercase(), 40f), topDp = 16)
             col.add(body("Kirim link undangan ke grup WhatsApp keluarga."), topDp = 4)
         }
 
@@ -508,7 +523,7 @@ class MainActivity : ComponentActivity() {
             onColor = Color.WHITE
             accent = if (doodle) Color.WHITE else orange
             offColor = if (doodle) Color.TRANSPARENT else 0xFF2C2A29.toInt()
-            content = PttPrefs.inviteLink(code, srv)
+            content = PttPrefs.inviteLink(code, srv, roomName)
             contentDescription = "Kode QR undangan"
         }
         qrBox.add(qr, dpi(190), 12, dpi(190))
@@ -530,6 +545,8 @@ class MainActivity : ComponentActivity() {
             toast("Kode disalin")
         }, topDp = 10)
         col.add(codeBox, topDp = 12)
+        col.add(button(if (roomName.isEmpty()) "Beri nama room" else "Ganti nama room",
+            if (doodle) 0xFF5A5A5A.toInt() else card, false, 26) { askRoomName(code) { showRoom() } }, topDp = 12)
 
         col.addView(grow())
         col.addView(spacer(18))
@@ -539,7 +556,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun share(code: String, srv: String) {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, PttPrefs.inviteText(code, srv))
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, PttPrefs.inviteText(code, srv, PttPrefs.roomName(prefs, code)))
         startActivity(Intent.createChooser(send, "Bagikan undangan"))
     }
 
@@ -570,6 +588,12 @@ class MainActivity : ComponentActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         cb.add(codeField, topDp = 10)
+        cb.add(label(if (doodle) "Nama room (boleh dikosongkan)" else "Nama room · opsional"), topDp = 14)
+        val roomField = input(prefillRoom, "Contoh: Keluarga Raka", false, 34).apply {
+            filters = arrayOf(InputFilter.LengthFilter(PttPrefs.ROOM_NAME_MAX))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        cb.add(roomField, topDp = 8)
         val check = body("", if (doodle) 0xFF2ECC71.toInt() else 0xFF6FD99A.toInt())
         cb.add(check, topDp = 8)
         fun validate() {
@@ -596,7 +620,10 @@ class MainActivity : ComponentActivity() {
         cb.add(button("Scan QR undangan", if (doodle) 0xFF1EA7FF.toInt() else 0xFF2A2827.toInt(), false, 36) {
             startScan { t ->
                 val c = readInvite(t)
-                if (c != null) codeField.setText(PttPrefs.prettyCode(c)) else toast("QR ini bukan undangan Raka PTT")
+                if (c != null) {
+                    codeField.setText(PttPrefs.prettyCode(c))
+                    if (roomField.text.isBlank()) roomField.setText(PttPrefs.roomName(prefs, c))
+                } else toast("QR ini bukan undangan Raka PTT")
             }
         }, topDp = 10)
         col.add(cb, topDp = 14)
@@ -608,7 +635,9 @@ class MainActivity : ComponentActivity() {
             if (needName && !saveName(nameField)) return@button
             val c = PttPrefs.normalizeCode(codeField.text.toString())
             if (!PttPrefs.isCodeValid(c)) { toast("Kode undangan harus 12 huruf"); return@button }
-            prefillCode = ""
+            prefillCode = ""; prefillRoom = ""
+            val rn = PttPrefs.cleanRoomName(roomField.text.toString())
+            if (rn.isNotEmpty()) PttPrefs.setRoomName(prefs, c, rn)
             switchTo(c)
         })
         show("join", root)
@@ -620,10 +649,18 @@ class MainActivity : ComponentActivity() {
     private fun showTalk() {
         PttPrefs.rememberRoom(prefs, PttPrefs.code(prefs))
         val (root, col) = frame()
-        val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val code = PttPrefs.code(prefs)
+        val roomLabel = PttPrefs.roomLabel(prefs, code)
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            setOnClickListener { askRoomName(code) { showTalk() } }   // ketuk nama room = ganti nama
+        }
         title.addView(
-            if (doodle) text("Room keluarga", 25f, Color.WHITE, fontHand)
-            else display("KELUARGA", 28f)
+            (if (doodle) text(roomLabel, 25f, Color.WHITE, fontHand)
+            else text(roomLabel.uppercase(), 24f, peachInk, fontDoto).apply {
+                if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
+            }).apply { maxLines = 2 }
         )
         val online = body("Menghubungkan…", if (doodle) 0xFF2ECC71.toInt() else peachInk)
         title.addView(online)
@@ -644,9 +681,22 @@ class MainActivity : ComponentActivity() {
             }
         )
         col.add(header)
+        // Pita kuning saat room dijeda: beda jelas dari keadaan aktif
+        val banner = text(if (doodle) "⏸  Room dijeda · ketuk untuk lanjut" else "⏸  ROOM DIJEDA · KETUK UNTUK LANJUT",
+            if (doodle) 20f else 12f, 0xFF1A1600.toInt(), if (doodle) fontHand else fontMonoBold).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(14), dpi(10), dpi(14), dpi(10))
+            background = if (doodle) SketchDrawable("pill", pausedYellow, pausedYellow, dp(2f), 63)
+                else GradientDrawable().apply { setColor(pausedYellow); cornerRadius = dp(14f) }
+            isClickable = true
+            setOnClickListener { togglePause() }
+            visibility = View.GONE
+        }
+        pausedBanner = banner
+        col.add(banner, topDp = 12)
         // Pindah room selalu terlihat: kode room sekarang + ketuk untuk pindah
-        col.add(button("Room ${PttPrefs.prettyCode(PttPrefs.code(prefs))}  ·  Pindah ⇄",
-            if (doodle) 0xFF5A5A5A.toInt() else card, false, 61) { pickRoom(exclude = PttPrefs.code(prefs)) }, topDp = 12)
+        col.add(button("Kode ${PttPrefs.prettyCode(code)}  ·  Pindah ⇄",
+            if (doodle) 0xFF5A5A5A.toInt() else card, false, 61) { pickRoom(exclude = code) }, topDp = 12)
 
         val mb = box()
         if (!doodle) mb.add(label("01  Anggota"))
@@ -741,16 +791,18 @@ class MainActivity : ComponentActivity() {
         val code = PttPrefs.code(prefs)
         val items = arrayOf(
             "Pindah room",
+            "Ganti nama room",
             "Keluar dari room",
             "Keluar & hapus room ini dari daftar"
         )
         AlertDialog.Builder(this)
-            .setTitle("Room ${PttPrefs.prettyCode(code)}")
+            .setTitle("${PttPrefs.roomLabel(prefs, code)} · ${PttPrefs.prettyCode(code)}")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> pickRoom(exclude = code)
-                    1 -> leaveRoom(forget = false)
-                    2 -> leaveRoom(forget = true)
+                    1 -> askRoomName(code) { showTalk() }
+                    2 -> leaveRoom(forget = false)
+                    3 -> leaveRoom(forget = true)
                 }
             }
             .setNegativeButton("Batal", null)
@@ -769,7 +821,7 @@ class MainActivity : ComponentActivity() {
     /** Daftar room tersimpan + gabung kode baru + buat room baru. */
     private fun pickRoom(exclude: String = "") {
         val saved = PttPrefs.rooms(prefs).filter { it != exclude }
-        val labels = saved.map { "Room ${PttPrefs.prettyCode(it)}" } + listOf("Gabung pakai kode lain", "Buat room baru")
+        val labels = saved.map { "${PttPrefs.roomLabel(prefs, it)}  ·  ${PttPrefs.prettyCode(it)}" } + listOf("Gabung pakai kode lain", "Buat room baru")
         AlertDialog.Builder(this)
             .setTitle(if (saved.isEmpty()) "Pindah room" else "Pilih room")
             .setItems(labels.toTypedArray()) { _, which ->
@@ -787,7 +839,7 @@ class MainActivity : ComponentActivity() {
     private fun switchTo(code: String) {
         PttService.disconnect(this)
         prefs.edit().putString(PttPrefs.KEY_CODE, code).putBoolean(PttPrefs.KEY_PAUSED, false).apply()
-        toast("Pindah ke room ${PttPrefs.prettyCode(code)}…")
+        toast("Pindah ke ${PttPrefs.roomLabel(prefs, code)}…")
         lifecycleScope.launch {
             withTimeoutOrNull(4000L) { PttService.state.first { !it.running } }
             showTalk()
@@ -802,6 +854,11 @@ class MainActivity : ComponentActivity() {
         pauseIcon?.visibility = if (s.running) View.VISIBLE else View.GONE
         playIcon?.visibility = if (s.running) View.GONE else View.VISIBLE
         talkView?.paused = isPaused
+        pausedBanner?.visibility = if (isPaused) View.VISIBLE else View.GONE
+        if (pausedLook != isPaused) {
+            pausedLook = isPaused
+            playIcon?.background = iconBg("play", 59, if (isPaused) pausedYellow else null)
+        }
         statusView?.setTextColor(if (isPaused) 0xFFFFD60A.toInt() else if (doodle) Color.WHITE else white)
         onlineView?.setTextColor(if (isPaused) 0xFFFFD60A.toInt() else if (doodle) 0xFF2ECC71.toInt() else peachInk)
         hintView?.text = if (isPaused) "Room dijeda, kode tetap tersimpan. Ketuk lingkaran atau ▶ untuk lanjut."
@@ -879,8 +936,10 @@ class MainActivity : ComponentActivity() {
             }
             result.onSuccess { code ->
                 PttService.disconnect(this@MainActivity)
-                prefs.edit().putString(PttPrefs.KEY_CODE, PttPrefs.normalizeCode(code)).apply()
+                val c = PttPrefs.normalizeCode(code)
+                prefs.edit().putString(PttPrefs.KEY_CODE, c).apply()
                 showRoom()
+                askRoomName(c) { showRoom() }
             }.onFailure { e ->
                 if (e is SecurityException) askText("Kunci pembuat", "Server ini meminta kunci untuk membuat room.", "") { createRoom(it) }
                 else toast("Gagal membuat room: ${e.message ?: "periksa internet"}")
@@ -896,6 +955,30 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putString(PttPrefs.KEY_SERVER, v.trim()).apply()
             then?.invoke()
         }
+    }
+
+    /** Beri / ganti nama room. Nama hanya untuk memudahkan, kode undangan tidak berubah. */
+    private fun askRoomName(code: String, then: () -> Unit) {
+        val field = EditText(this).apply {
+            setText(PttPrefs.roomName(prefs, code))
+            hint = "Contoh: Keluarga Raka, Liburan Bali"
+            setSingleLine()
+            filters = arrayOf(InputFilter.LengthFilter(PttPrefs.ROOM_NAME_MAX))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            setSelection(text.length)
+        }
+        val wrap = FrameLayout(this).apply { setPadding(dpi(20), dpi(8), dpi(20), 0); addView(field) }
+        AlertDialog.Builder(this)
+            .setTitle("Nama room")
+            .setMessage("Kode ${PttPrefs.prettyCode(code)}. Nama ini ikut terkirim di link undangan.")
+            .setView(wrap)
+            .setPositiveButton("Simpan") { _, _ ->
+                PttPrefs.setRoomName(prefs, code, field.text.toString())
+                PttWidget.refresh(this)
+                then()
+            }
+            .setNegativeButton("Nanti", null)
+            .show()
     }
 
     private fun askText(title: String, message: String, value: String, onOk: (String) -> Unit) {
