@@ -592,7 +592,7 @@
                 android:id="@+id/autoJoinSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/auto_join"
+                android:visibility="gone" android:text="@string/auto_join"
                 android:textColor="@color/text"
                 android:textSize="14sp" />
 
@@ -601,7 +601,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
                 android:layout_marginTop="10dp"
-                android:text="@string/open_accessibility"
+                android:visibility="gone" android:text="@string/open_accessibility"
                 android:textColor="@color/text"
                 android:textSize="13sp"
                 android:textAllCaps="false"
