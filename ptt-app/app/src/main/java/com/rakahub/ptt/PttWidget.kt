@@ -22,6 +22,9 @@ class PttWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TAP = "com.rakahub.ptt.WIDGET_TAP"
+        const val ACTION_PAUSE = "com.rakahub.ptt.WIDGET_PAUSE"
+        /** MainActivity: lanjutkan room yang dijeda (koneksi mikrofon harus dimulai dari layar aplikasi). */
+        const val EXTRA_RESUME = "resume_room"
         private const val MAX_TALK_MS = 45_000L
         private val handler = Handler(Looper.getMainLooper())
         private val autoStop = Runnable { PttService.releaseTalk() }
@@ -33,15 +36,21 @@ class PttWidget : AppWidgetProvider() {
             mgr.updateAppWidget(ids, build(ctx, s))
         }
 
+        private fun isPaused(ctx: Context, s: PttState) =
+            !s.running && PttPrefs.get(ctx).getBoolean(PttPrefs.KEY_PAUSED, false)
+
         private fun build(ctx: Context, s: PttState): RemoteViews {
             val rv = RemoteViews(ctx.packageName, R.layout.widget_ptt)
             rv.setImageViewBitmap(R.id.widget_img, render(ctx, s))
+            val paused = isPaused(ctx, s)
             rv.setTextViewText(R.id.widget_label, when {
-                !s.connected -> "Ketuk untuk menyambung"
-                s.meTalking -> "Ketuk lagi untuk selesai"
+                paused -> "Room dijeda"
+                s.running && !s.connected -> "Menyambung…"
+                !s.connected -> "Offline · ketuk untuk sambung"
+                s.meTalking -> "Anda bicara · ketuk = selesai"
                 s.waiting -> "Menunggu giliran…"
                 s.talker != null -> "${s.talker} bicara"
-                else -> "${s.members.size} online · ketuk untuk bicara"
+                else -> "${s.members.size} online · ketuk = bicara"
             })
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val openMain = PendingIntent.getActivity(ctx, 41,
@@ -53,6 +62,22 @@ class PttWidget : AppWidgetProvider() {
                 Intent(ctx, IncomingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags) else openMain
             rv.setOnClickPendingIntent(R.id.widget_img, tap)
             rv.setOnClickPendingIntent(R.id.widget_label, openPopup)
+            // Tombol jeda / lanjut
+            if (s.running) {
+                rv.setTextViewText(R.id.widget_pause, "⏸ Jeda")
+                rv.setTextColor(R.id.widget_pause, 0xFFFFD60A.toInt())
+                rv.setOnClickPendingIntent(R.id.widget_pause,
+                    PendingIntent.getBroadcast(ctx, 44, Intent(ctx, PttWidget::class.java).setAction(ACTION_PAUSE), flags))
+            } else {
+                rv.setTextViewText(R.id.widget_pause, "▶ Lanjut")
+                rv.setTextColor(R.id.widget_pause, 0xFF2ECC71.toInt())
+                rv.setOnClickPendingIntent(R.id.widget_pause, PendingIntent.getActivity(ctx, 45,
+                    Intent(ctx, MainActivity::class.java).putExtra(EXTRA_RESUME, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags))
+            }
+            // Tombol layar PTT (tahan untuk bicara) atau buka aplikasi
+            rv.setTextViewText(R.id.widget_open, if (s.connected) "☎ Layar PTT" else "Buka app")
+            rv.setOnClickPendingIntent(R.id.widget_open, openPopup)
             return rv
         }
 
@@ -64,7 +89,9 @@ class PttWidget : AppWidgetProvider() {
             val c = Canvas(bmp)
             val k = size / 300f
             val wait = s.waiting && !s.meTalking
+            val paused = isPaused(ctx, s)
             val outerColor = when {
+                paused -> 0xFFFFD60A.toInt()
                 !s.connected -> 0xFF4A4A4A.toInt()
                 s.meTalking -> 0xFFFF9F1C.toInt()
                 wait -> 0xFFFFD60A.toInt()
@@ -89,6 +116,7 @@ class PttWidget : AppWidgetProvider() {
             mic.offset((size - ms) / 2f, size * 0.17f)
             c.drawPath(mic, paint)
             val word = when {
+                paused -> "JEDA"
                 !s.connected -> "OFFLINE"
                 s.meTalking -> "BICARA"
                 wait -> "TUNGGU"
@@ -107,6 +135,13 @@ class PttWidget : AppWidgetProvider() {
 
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
+        if (intent.action == ACTION_PAUSE) {
+            handler.removeCallbacks(autoStop)
+            PttPrefs.get(ctx).edit().putBoolean(PttPrefs.KEY_PAUSED, true).apply()
+            PttService.disconnect(ctx)
+            refresh(ctx)
+            return
+        }
         if (intent.action != ACTION_TAP) return
         val s = PttService.state.value
         handler.removeCallbacks(autoStop)

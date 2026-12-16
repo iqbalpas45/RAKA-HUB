@@ -86,6 +86,33 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
     var listening = false
         set(v) { field = v; invalidate() }
 
+    /** Room dijeda: tombol abu-abu dengan tanda jeda kuning dan tulisan JEDA. */
+    var paused = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    private fun drawPaused(canvas: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (doodle) {
+            outer!!.color = 0xFF3A3A3A.toInt(); inner!!.color = 0xFF2A2A2A.toInt()
+            outer.draw(canvas); inner.draw(canvas)
+        } else {
+            ring1!!.color = 0xFF4A4644.toInt(); ring2!!.color = 0xFF4A4644.toInt()
+            ring1.draw(canvas); ring2.draw(canvas)
+        }
+        val yellow = 0xFFFFD60A.toInt()
+        paint.style = Paint.Style.FILL
+        paint.color = yellow
+        val bw = w * 0.065f; val bh = h * 0.24f
+        val cy = if (doodle) h * 0.37f else h / 2f
+        canvas.drawRoundRect(w / 2f - bw * 1.7f, cy - bh / 2f, w / 2f - bw * 0.7f, cy + bh / 2f, bw / 2f, bw / 2f, paint)
+        canvas.drawRoundRect(w / 2f + bw * 0.7f, cy - bh / 2f, w / 2f + bw * 1.7f, cy + bh / 2f, bw / 2f, bw / 2f, paint)
+        if (doodle) {
+            val size = w * 0.15f
+            Doodle.draw(canvas, "JEDA", (w - Doodle.width("JEDA", size)) / 2f, h * 0.56f, size, 0, yellow, paint)
+        }
+        paint.style = Paint.Style.FILL
+    }
+
     /** Jari sedang menekan tombol: tombol mengecil, bergetar, dan berubah warna sebelum giliran bicara didapat. */
     var held = false
         set(v) {
@@ -146,6 +173,7 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (paused) { drawPaused(canvas); return }
         val w = width.toFloat(); val h = height.toFloat()
         val wait = held && !talking
         if (talking) drawWaves(canvas, if (doodle) 0xFFFF9F1C.toInt() else 0xFFFF4D1F.toInt(), 900L)
