@@ -1,0 +1,142 @@
+# Build APK Raka Hub otomatis, lalu terbitkan di Releases.
+# Landing page (docs/) selalu mengarah ke:
+#   https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk
+#
+# Jalan pertama: kode asli EyeGuardMini diambil dari dokumen serah terima (HANDOFF_URL),
+# digabung dengan modul PTT yang sudah ada di repo, lalu di-commit ke main.
+#
+# Tanda tangan APK memakai keystore tetap di keystore/debug.keystore.b64 agar
+# pembaruan bisa dipasang di atas versi sebelumnya.
+
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "tools/**"
+      - "keystore/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+env:
+  HANDOFF_URL: https://site-6c370d3c90de4eb38db402851e6592e5.freebuff.page/EYEGUARDMINI-HANDOFF.md
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Siapkan git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Susun proyek dari dokumen serah terima (sekali saja)
+        run: |
+          if [ -f app/src/main/java/com/example/eyeguardmini/MainActivity.kt ]; then
+            echo "Kode sumber sudah ada, lewati."
+            exit 0
+          fi
+          curl -fsSL "$HANDOFF_URL" -o /tmp/handoff.md
+          python3 tools/bootstrap.py /tmp/handoff.md
+          # Suara bawaan (opsional: aplikasi tetap jalan tanpa ini, memakai TTS HP)
+          mkdir -p app/src/main/res/raw
+          pipx run --spec edge-tts edge-tts --voice id-ID-ArdiNeural \
+            --text "Raka Jani! Terlalu dekat itu matamu! Mundurkan HP-nya!" \
+            --write-media app/src/main/res/raw/warning_voice.mp3 || rm -f app/src/main/res/raw/warning_voice.mp3
+          pipx run --spec edge-tts edge-tts --voice id-ID-ArdiNeural \
+            --text "Waktunya istirahat, Raka Jani. Jauhkan HP-nya dan istirahatkan matamu sebentar ya." \
+            --write-media app/src/main/res/raw/break_voice.mp3 || rm -f app/src/main/res/raw/break_voice.mp3
+          rmdir app/src/main/res/raw 2>/dev/null || true
+          git add -A app build.gradle.kts settings.gradle.kts gradle.properties .gitignore
+          git commit -m "Susun kode EyeGuardMini dari dokumen serah terima + integrasi Raka Hub [bootstrap]"
+          git push
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.5"
+
+      # Keystore dibuat sekali lalu disimpan di repo, agar semua build bertanda tangan sama
+      - name: Pasang keystore tetap
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f keystore/debug.keystore.b64 ]; then
+            mkdir -p keystore
+            keytool -genkeypair -keystore /tmp/debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            base64 -w 76 /tmp/debug.keystore > keystore/debug.keystore.b64
+            git add keystore/debug.keystore.b64
+            git commit -m "Tambah keystore tetap untuk tanda tangan APK"
+            git pull --rebase -q && git push
+          fi
+          base64 -d keystore/debug.keystore.b64 > ~/.android/debug.keystore
+
+      - name: Build APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Baca versi
+        id: ver
+        run: |
+          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
+          cp app/build/outputs/apk/debug/app-debug.apk RakaHub.apk
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c%s RakaHub.apk)" >> "$GITHUB_OUTPUT"
+          echo "md5=$(md5sum RakaHub.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Terbitkan release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}-b${{ github.run_number }}
+          name: Raka Hub ${{ steps.ver.outputs.name }}
+          body: |
+            Raka Hub ${{ steps.ver.outputs.name }} (versionCode ${{ steps.ver.outputs.code }})
+            Ukuran: ${{ steps.ver.outputs.size }} byte · MD5: ${{ steps.ver.outputs.md5 }}
+          files: RakaHub.apk
+          make_latest: true
+
+      # Dibaca pemeriksa pembaruan di aplikasi (UPDATE_URL) dan oleh landing page
+      - name: Perbarui docs/version.json
+        run: |
+          python3 - <<'EOF'
+          import json
+          data = {
+              "versionCode": int("${{ steps.ver.outputs.code }}"),
+              "versionName": "${{ steps.ver.outputs.name }}",
+              "apkUrl": "https://github.com/${{ github.repository }}/releases/latest/download/RakaHub.apk",
+              "sizeBytes": int("${{ steps.ver.outputs.size }}"),
+              "md5": "${{ steps.ver.outputs.md5 }}",
+              "notes": "PTT Keluarga: walkie-talkie keluarga dengan kode undangan unik.",
+          }
+          with open("docs/version.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          EOF
+          git add docs/version.json
+          git diff --cached --quiet || (git commit -m "Perbarui version.json ke ${{ steps.ver.outputs.name }}" && git pull --rebase -q && git push)
+
+      - name: Simpan APK sebagai artifact workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: RakaHub-${{ steps.ver.outputs.name }}
+          path: RakaHub.apk
