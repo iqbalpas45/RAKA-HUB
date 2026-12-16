@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Raka Hub</string>
+    <string name="header_subtitle">Pemantau jarak layar</string>
+    <string name="app_tagline">Memantau jarak wajah ke layar lewat kamera depan. Layar dikunci sementara saat wajah terlalu dekat.</string>
+
+    <string name="label_status">Status perlindungan</string>
+    <string name="status_active">Aktif memantau</string>
+    <string name="status_inactive">Tidak aktif</string>
+    <string name="status_caption">Layar diblokir otomatis dan suara peringatan berbunyi saat wajah terlalu dekat.</string>
+
+    <string name="action_start">Mulai perlindungan</string>
+    <string name="advanced_title">Pengaturan lainnya</string>
+    <string name="advanced_hint">Nama anak, jeda istirahat, Meet, lokasi, dan pembaruan</string>
+    <string name="action_stop">Hentikan</string>
+
+    <string name="label_settings">Pengaturan</string>
+    <string name="settings_sheet_title">Pengaturan</string>
+    <string name="tile_distance">Jarak</string>
+    <string name="tile_sound">Suara</string>
+    <string name="tile_photo">Foto</string>
+    <string name="tile_break">Istirahat</string>
+    <string name="tile_meet">Meet</string>
+    <string name="tile_tools">Alat</string>
+    <string name="label_distance">Jarak pemblokiran</string>
+    <string name="distance_chip">%1$d cm</string>
+    <string name="distance_value">Blokir layar jika wajah lebih dekat dari %1$d cm.</string>
+    <string name="distance_hint">Perkiraan — sesuaikan sampai peringatan muncul di jarak yang Anda inginkan.</string>
+
+    <string name="label_child">Nama anak</string>
+    <string name="child_hint">Dipakai saat peringatan dipanggil dan di layar blokir. Suara bawaan memakai nama “Raka Jani”; nama lain dibacakan lewat suara HP.</string>
+
+    <string name="label_summary">Ringkasan untuk orang tua</string>
+    <string name="summary_today">Hari ini: %1$d× diblokir · %2$s terlalu dekat</string>
+    <string name="summary_week">7 hari terakhir: %1$d× diblokir</string>
+    <string name="summary_empty">Belum ada blokir hari ini. Bagus!</string>
+
+    <string name="label_sound">Suara peringatan</string>
+    <string name="sound_hint">Suara “Raka Jani! Terlalu dekat itu matamu! Mundurkan HP-nya!” berbunyi tiap 5 detik selama wajah terlalu dekat.</string>
+    <string name="warning_speech">Raka Jani! Terlalu dekat itu matamu! Mundurkan HP-nya!</string>
+    <string name="warning_speech_name">%1$s! Terlalu dekat itu matamu! Mundurkan HP-nya!</string>
+
+    <string name="label_call">Panggilan video (Google Meet)</string>
+    <string name="meet_hint">Tempel tautan Meet yang sama di kedua HP, misalnya meet.google.com/abc-defg-hij. Satu ketukan “Join” tetap diperlukan di HP anak — Meet tidak mengizinkan aplikasi lain menjawab panggilan otomatis.</string>
+    <string name="meet_open">Buka Google Meet</string>
+    <string name="meet_empty">Isi tautan Meet dulu</string>
+    <string name="meet_invalid">Tautan tidak valid. Gunakan tautan meet.google.com/…</string>
+
+    <string name="auto_join_label">EyeGuardMini auto-join</string>
+    <string name="auto_join_desc">Menekan tombol “Join” di Google Meet secara otomatis saat panggilan keluarga masuk.</string>
+    <string name="label_tools">Otomatis &amp; lokasi</string>
+    <string name="auto_join">Terima otomatis panggilan Meet</string>
+    <string name="auto_join_hint">Butuh izin Aksesibilitas. Aktifkan “EyeGuardMini auto-join” di Setelan → Aksesibilitas. Cara ini bekerja dengan menekan tombol Join di Meet, jadi bisa berubah bila Meet diperbarui.</string>
+    <string name="open_accessibility">Buka setelan Aksesibilitas</string>
+    <string name="open_find_hub">Buka Find Hub (lokasi)</string>
+    <string name="find_hub_missing">Find Hub tidak terbuka. Coba pasang “Find Hub” dari Play Store.</string>
+
+    <string name="label_break">Jeda istirahat</string>
+    <string name="break_enable">Aktifkan jeda otomatis</string>
+    <string name="break_limit">Setelah %1$d menit pemakaian terus-menerus</string>
+    <string name="break_duration">Layar diblokir %1$d menit</string>
+    <string name="break_hint">Dihitung saat layar menyala terus-menerus. Setelah jeda selesai, hitungan mulai dari nol.</string>
+    <string name="break_action">Blokir layar sekarang</string>
+    <string name="break_title">Waktunya istirahat, %1$s!</string>
+    <string name="break_message">Layar dikunci sebentar supaya mata dan pikiran istirahat.</string>
+    <string name="break_started">Layar diblokir sebentar</string>
+    <string name="break_needs_service">Mulai perlindungan dulu untuk memblokir layar</string>
+    <string name="overlay_permission_needed">Izinkan "Tampil di atas aplikasi lain" agar layar bisa diblokir.</string>
+
+    <string name="label_update">Pembaruan aplikasi</string>
+    <string name="update_idle">Versi terpasang: %1$s</string>
+    <string name="update_checking">Memeriksa pembaruan…</string>
+    <string name="update_failed">Tidak bisa memeriksa pembaruan. Periksa koneksi internet.</string>
+    <string name="update_available">Versi %1$s tersedia. %2$s</string>
+    <string name="update_latest">Aplikasi sudah versi terbaru (%1$s).</string>
+    <string name="update_check">Periksa pembaruan</string>
+    <string name="update_download">Unduh &amp; pasang</string>
+    <string name="update_downloading">Mengunduh pembaruan… %1$d%%</string>
+    <string name="update_download_failed">Unduhan gagal. Coba lagi.</string>
+    <string name="update_ready">Unduhan selesai. Lanjutkan pemasangan di jendela pemasang.</string>
+    <string name="update_permission">Izinkan EyeGuardMini memasang aplikasi, lalu tekan Unduh &amp; pasang lagi.</string>
+
+    <string name="permission_hint">Butuh izin kamera dan izin tampil di atas aplikasi lain. Tidak ada data yang dikirim ke internet.</string>
+
+    <string name="notification_channel_name">Pemantauan EyeGuard</string>
+    <string name="notification_title">EyeGuard aktif</string>
+    <string name="notification_text">Memantau jarak pandang…</string>
+    <string name="notification_stop">Hentikan</string>
+
+    <string name="overlay_title">⚠️ TERLALU DEKAT!</string>
+    <string name="overlay_title_name">⚠️ %1$s!</string>
+    <string name="overlay_message">Terlalu dekat itu matamu! Mundurkan HP-nya.</string>
+    <string name="overlay_hint">Layar terbuka kembali otomatis saat wajah menjauh.</string>
+
+    <string name="toast_started">EyeGuard aktif di latar belakang</string>
+    <string name="toast_stopped">EyeGuard dihentikan</string>
+    <string name="toast_camera_needed">Izin kamera diperlukan</string>
+    <string name="toast_overlay_needed">Izinkan EyeGuard tampil di atas aplikasi lain</string>
+
+    <string name="widget_title">EyeGuard</string>
+    <string name="widget_status_on">Memantau</string>
+    <string name="widget_status_off">Tidak aktif</string>
+    <string name="widget_distance">Blokir &lt; %1$d cm</string>
+    <string name="widget_start">Mulai</string>
+    <string name="widget_stop">Hentikan</string>
+    <string name="photo_title">Foto peringatan</string>
+    <string name="photo_hint">Foto ini tampil di layar blokir, bukan layar hitam.</string>
+    <string name="photo_pick">Pilih foto</string>
+    <string name="photo_clear">Hapus foto</string>
+    <string name="photo_none">Belum ada foto</string>
+
+    <string name="voice_title">Suara peringatan sendiri</string>
+    <string name="voice_record">Pilih audio dari HP</string>
+    <string name="voice_stop">Selesai merekam</string>
+    <string name="voice_clear">Hapus rekaman</string>
+    <string name="voice_default">Memakai suara bawaan</string>
+    <string name="voice_custom">Memakai audio pilihan Anda</string>
+    <string name="voice_record_hint">Pilih berkas audio (mp3, m4a, wav) dari HP sebagai suara peringatan.</string>
+    <string name="voice_mic_needed">Izin mikrofon diperlukan untuk merekam.</string>
+    <string name="voice_upload_ok">Audio berhasil dipakai.</string>
+    <string name="voice_upload_failed">Audio gagal diunggah. Coba berkas lain.</string>
+
+    <string name="schedule_title">Blokir berkala</string>
+    <string name="schedule_enable">Blokir otomatis berkala</string>
+    <string name="schedule_every">Setiap %1$d jam</string>
+    <string name="schedule_speech">Waktunya istirahat, %1$s. Jauhkan HP-nya dan istirahatkan matamu sebentar ya.</string>
+    <string name="schedule_voice_title">Suara blokir berkala</string>
+    <string name="schedule_voice_hint">Berkas audio terpisah dari suara peringatan jarak, agar bisa dibedakan.</string>
+    <string name="schedule_voice_default">Memakai suara istirahat bawaan</string>
+    <string name="schedule_voice_custom">Memakai audio istirahat pilihan Anda</string>
+    <string name="schedule_hint">Saat waktunya tiba, layar diblokir dan suara peringatan diputar berulang selama jeda.</string>
+
+    <string name="overlay_photo_missing">Foto tidak bisa dibuka, memakai latar bawaan.</string>
+</resources>

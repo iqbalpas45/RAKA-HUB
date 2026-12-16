@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.EyeGuardMini" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/mint</item>
+        <item name="colorOnPrimary">@color/on_mint</item>
+        <item name="colorPrimaryContainer">@color/mint_dim</item>
+        <item name="colorOnPrimaryContainer">@color/on_mint</item>
+        <item name="colorSecondary">@color/mint</item>
+        <item name="colorOnSecondary">@color/on_mint</item>
+        <item name="colorSurface">@color/surface_1</item>
+        <item name="colorSurfaceContainer">@color/surface_2</item>
+        <item name="colorOnSurface">@color/text</item>
+        <item name="colorOutline">@color/stroke</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+    </style>
+</resources>
