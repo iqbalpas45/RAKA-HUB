@@ -12,6 +12,8 @@ object PttPrefs {
     const val KEY_NAME = "name"
     const val KEY_SKIN = "skin"
     const val KEY_VOLUME_PTT = "volume_ptt"
+    const val KEY_PAUSED = "paused"        // room dijeda: kode tetap disimpan, koneksi dimatikan
+    const val KEY_ROOMS = "rooms"          // daftar room yang pernah dimasuki (terbaru dulu), untuk pindah/masuk lagi
 
     const val SKIN_DOT = "dot"
     const val SKIN_DOODLE = "doodle"
@@ -56,4 +58,18 @@ object PttPrefs {
 
     fun inviteText(code: String, server: String) =
         "Gabung walkie-talkie keluarga di Raka PTT.\nKode undangan: ${prettyCode(code)}\nKetuk: ${inviteLink(code, server)}"
+
+    /** Room tersimpan, terbaru dulu (maks. 6). */
+    fun rooms(p: SharedPreferences): List<String> =
+        p.getString(KEY_ROOMS, "").orEmpty().split(",").map { normalizeCode(it) }.filter { isCodeValid(it) }.distinct()
+
+    fun rememberRoom(p: SharedPreferences, code: String) {
+        if (!isCodeValid(code)) return
+        val list = (listOf(code) + rooms(p)).distinct().take(6)
+        p.edit().putString(KEY_ROOMS, list.joinToString(",")).apply()
+    }
+
+    fun forgetRoom(p: SharedPreferences, code: String) {
+        p.edit().putString(KEY_ROOMS, rooms(p).filter { it != code }.joinToString(",")).apply()
+    }
 }

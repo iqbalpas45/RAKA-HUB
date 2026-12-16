@@ -42,11 +42,15 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
 /**
  * Raka PTT: walkie-talkie keluarga. Satu layar yang isinya berganti (mulai, room, gabung, bicara),
@@ -59,8 +63,37 @@ class MainActivity : ComponentActivity() {
     private var screen = "start"
     private var prefillCode: String = ""
 
+    // ---------- Scan QR undangan ----------
+
+    private var onScan: ((String) -> Unit)? = null
+    private val scanQr = registerForActivityResult(ScanContract()) { r ->
+        val t = r.contents
+        if (t != null) onScan?.invoke(t)
+    }
+
+    private fun startScan(then: (String) -> Unit) {
+        onScan = then
+        scanQr.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt("Arahkan kamera ke QR undangan Raka PTT")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+        )
+    }
+
+    /** Ambil kode room (dan alamat server bila ada) dari isi QR: link undangan, rakaptt://, atau kode saja. */
+    private fun readInvite(t: String): String? {
+        Regex("[?#&]s=([^&#]+)").find(t)?.groupValues?.get(1)?.let { Uri.decode(it).trim() }
+            ?.takeIf { PttPrefs.isServerValid(it) }
+            ?.let { prefs.edit().putString(PttPrefs.KEY_SERVER, it).apply() }
+        val raw = Regex("[?#&]c=([A-Za-z0-9-]+)").find(t)?.groupValues?.get(1) ?: t
+        return PttPrefs.normalizeCode(raw).takeIf { PttPrefs.isCodeValid(it) }
+    }
+
     // Bagian layar bicara yang diperbarui dari keadaan PttService
     private var talkView: TalkButtonView? = null
+    private var pauseView: TextView? = null
     private var statusView: TextView? = null
     private var onlineView: TextView? = null
     private var membersBox: LinearLayout? = null
@@ -111,6 +144,34 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 PttService.state.collect { render(it) }
             }
+        }
+        lifecycleScope.launch { Updater.autoCheck(this@MainActivity) }
+    }
+
+    // ---------- Update langsung dari aplikasi ----------
+
+    private fun updateLink(): View = body("Cek update · versi ${Updater.currentName}",
+        if (doodle) 0xFF1EA7FF.toInt() else muted).apply {
+        gravity = Gravity.CENTER
+        setPadding(0, dpi(10), 0, dpi(10))
+        isClickable = true
+        setOnClickListener { lifecycleScope.launch { Updater.manualCheck(this@MainActivity) } }
+    }
+
+    fun runUpdateDownload() {
+        val msg = TextView(this).apply {
+            setPadding(dpi(24), dpi(16), dpi(24), 0)
+            textSize = 16f
+            text = "Mengunduh… 0%"
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("Update Raka PTT").setView(msg).setCancelable(false).show()
+        lifecycleScope.launch {
+            val apk = Updater.download(this@MainActivity) { pct ->
+                runOnUiThread { msg.text = if (pct >= 0) "Mengunduh… $pct%" else "Mengunduh…" }
+            }
+            dlg.dismiss()
+            if (apk == null) { toast("Unduhan gagal. Coba lagi nanti."); return@launch }
+            Updater.install(this@MainActivity, apk)
         }
     }
 
@@ -211,7 +272,7 @@ class MainActivity : ComponentActivity() {
 
     private fun show(name: String, root: View) {
         screen = name
-        talkView = null; statusView = null; onlineView = null; membersBox = null
+        talkView = null; pauseView = null; statusView = null; onlineView = null; membersBox = null
         setContentView(root)
     }
 
@@ -384,8 +445,24 @@ class MainActivity : ComponentActivity() {
         col.add(button("Gabung pakai kode", if (doodle) Color.WHITE else card, false, 13) {
             if (saveName(name)) showJoin()
         }, topDp = 12)
+        col.add(button("Scan QR undangan", if (doodle) 0xFF1EA7FF.toInt() else card, false, 15) {
+            if (saveName(name)) startScan { t ->
+                val c = readInvite(t)
+                if (c != null) switchTo(c) else toast("QR ini bukan undangan Raka PTT")
+            }
+        }, topDp = 12)
+        val saved = PttPrefs.rooms(prefs)
+        if (saved.isNotEmpty()) {
+            col.add(button(if (saved.size == 1) "Masuk lagi ke room terakhir" else "Masuk ke room tersimpan (${saved.size})",
+                if (doodle) 0xFF2ECC71.toInt() else card, false, 17) {
+                if (saveName(name)) { if (saved.size == 1) switchTo(saved[0]) else pickRoom() }
+            }, topDp = 12)
+            if (saved.size == 1) col.add(body("Kode ${PttPrefs.prettyCode(saved[0])}", if (doodle) 0xFF8F8F8F.toInt() else muted)
+                .apply { gravity = Gravity.CENTER }, topDp = 4)
+        }
         col.add(body("Hanya pemegang kode undangan yang bisa masuk room Anda.",
             if (doodle) 0xFF8F8F8F.toInt() else muted), topDp = 14)
+        col.add(updateLink(), topDp = 4)
         show("start", root)
     }
 
@@ -503,6 +580,12 @@ class MainActivity : ComponentActivity() {
             val found = Regex("[2-9A-HJKMNP-Z]{4}-?[2-9A-HJKMNP-Z]{4}-?[2-9A-HJKMNP-Z]{4}").find(t.uppercase())?.value
             if (found != null) codeField.setText(PttPrefs.prettyCode(PttPrefs.normalizeCode(found))) else toast("Tidak ada kode di clipboard")
         }, topDp = 10)
+        cb.add(button("Scan QR undangan", if (doodle) 0xFF1EA7FF.toInt() else 0xFF2A2827.toInt(), false, 36) {
+            startScan { t ->
+                val c = readInvite(t)
+                if (c != null) codeField.setText(PttPrefs.prettyCode(c)) else toast("QR ini bukan undangan Raka PTT")
+            }
+        }, topDp = 10)
         col.add(cb, topDp = 14)
 
         col.addView(grow())
@@ -512,10 +595,8 @@ class MainActivity : ComponentActivity() {
             if (needName && !saveName(nameField)) return@button
             val c = PttPrefs.normalizeCode(codeField.text.toString())
             if (!PttPrefs.isCodeValid(c)) { toast("Kode undangan harus 12 huruf"); return@button }
-            if (PttPrefs.hasFamily(prefs) && PttPrefs.code(prefs) != c) PttService.disconnect(this)
-            prefs.edit().putString(PttPrefs.KEY_CODE, c).apply()
             prefillCode = ""
-            showTalk()
+            switchTo(c)
         })
         show("join", root)
     }
@@ -524,6 +605,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showTalk() {
+        PttPrefs.rememberRoom(prefs, PttPrefs.code(prefs))
         val (root, col) = frame()
         val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         title.addView(
@@ -534,7 +616,7 @@ class MainActivity : ComponentActivity() {
         title.addView(online)
         onlineView = online
         val header = row(
-            sized(iconButton("exit", "Keluar room", 41) { confirmLeave() }, 50, 50),
+            sized(iconButton("exit", "Jeda, pindah, atau keluar room", 41) { confirmLeave() }, 50, 50),
             title.also { it.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dpi(14) } },
             sized(iconButton("people", "Undang anggota", 44) { showRoom() }, 50, 50)
         )
@@ -572,10 +654,29 @@ class MainActivity : ComponentActivity() {
         col.addView(grow())
         col.add(body("Tahan lingkaran untuk bicara. Tombol volume bawah juga bisa.",
             if (doodle) 0xFF8F8F8F.toInt() else muted).apply { gravity = Gravity.CENTER }, topDp = 8)
+        val pause = button("Jeda room", if (doodle) 0xFFFFD60A.toInt() else card, false, 52) { togglePause() }
+        pauseView = pause
+        col.add(pause, topDp = 12)
         col.add(row(skinToggle(), gravity = Gravity.CENTER), topDp = 10)
+        col.add(updateLink(), topDp = 2)
         show("talk", root)
         render(PttService.state.value)
-        ensureConnected()
+        if (!paused()) ensureConnected()
+    }
+
+    // ---------- Jeda room: koneksi dimatikan, kode room tetap tersimpan ----------
+
+    private fun paused() = prefs.getBoolean(PttPrefs.KEY_PAUSED, false)
+
+    private fun togglePause() {
+        if (PttService.state.value.running) {
+            prefs.edit().putBoolean(PttPrefs.KEY_PAUSED, true).apply()
+            PttService.disconnect(this)
+            toast("Room dijeda. Kode room tetap tersimpan.")
+        } else {
+            ensureConnected()
+        }
+        render(PttService.state.value)
     }
 
     private fun startTalkOrConnect() {
@@ -583,6 +684,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun ensureConnected() {
+        prefs.edit().putBoolean(PttPrefs.KEY_PAUSED, false).apply()
         val s = PttService.state.value
         if (s.running) return
         if (!PttPrefs.isServerValid(PttPrefs.server(prefs))) { askServer(); return }
@@ -605,25 +707,75 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun confirmLeave() {
+        val code = PttPrefs.code(prefs)
+        val running = PttService.state.value.running
+        val items = arrayOf(
+            if (running) "Jeda room (kode tetap tersimpan)" else "Lanjutkan room",
+            "Pindah room",
+            "Keluar dari room",
+            "Keluar & hapus room ini dari daftar"
+        )
         AlertDialog.Builder(this)
-            .setTitle("Keluar dari room?")
-            .setMessage("Anda perlu kode undangan lagi untuk masuk kembali.")
-            .setPositiveButton("Keluar") { _, _ ->
-                PttService.disconnect(this)
-                prefs.edit().remove(PttPrefs.KEY_CODE).apply()
-                showStart()
+            .setTitle("Room ${PttPrefs.prettyCode(code)}")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> togglePause()
+                    1 -> pickRoom(exclude = code)
+                    2 -> leaveRoom(forget = false)
+                    3 -> leaveRoom(forget = true)
+                }
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    /** Keluar ke layar awal. Room tetap ada di daftar tersimpan kecuali forget = true. */
+    private fun leaveRoom(forget: Boolean) {
+        val code = PttPrefs.code(prefs)
+        PttService.disconnect(this)
+        if (forget) PttPrefs.forgetRoom(prefs, code)
+        prefs.edit().remove(PttPrefs.KEY_CODE).putBoolean(PttPrefs.KEY_PAUSED, false).apply()
+        showStart()
+    }
+
+    /** Daftar room tersimpan + gabung kode baru + buat room baru. */
+    private fun pickRoom(exclude: String = "") {
+        val saved = PttPrefs.rooms(prefs).filter { it != exclude }
+        val labels = saved.map { "Room ${PttPrefs.prettyCode(it)}" } + listOf("Gabung pakai kode lain", "Buat room baru")
+        AlertDialog.Builder(this)
+            .setTitle(if (saved.isEmpty()) "Pindah room" else "Pilih room")
+            .setItems(labels.toTypedArray()) { _, which ->
+                when {
+                    which < saved.size -> switchTo(saved[which])
+                    which == saved.size -> { PttService.disconnect(this); prefs.edit().remove(PttPrefs.KEY_CODE).apply(); showJoin() }
+                    else -> createRoom()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /** Putus dari room sekarang, tunggu layanan berhenti, lalu masuk ke room lain. */
+    private fun switchTo(code: String) {
+        PttService.disconnect(this)
+        prefs.edit().putString(PttPrefs.KEY_CODE, code).putBoolean(PttPrefs.KEY_PAUSED, false).apply()
+        toast("Pindah ke room ${PttPrefs.prettyCode(code)}…")
+        lifecycleScope.launch {
+            withTimeoutOrNull(4000L) { PttService.state.first { !it.running } }
+            showTalk()
+        }
     }
 
     private fun render(s: PttState) {
         if (screen != "talk") return
         talkView?.talking = s.meTalking
         talkView?.listening = s.talker != null
+        val isPaused = !s.running && paused()
+        pauseView?.text = if (s.running) "Jeda room" else "Lanjutkan room"
         onlineView?.text = when {
             s.connected -> "${s.members.size} orang online"
             s.running -> "Menghubungkan…"
+            isPaused -> "Room dijeda"
             else -> "Belum terhubung, ketuk lingkaran"
         }
         val msg = when {
@@ -632,6 +784,7 @@ class MainActivity : ComponentActivity() {
             s.talker != null -> if (doodle) "${s.talker} sedang bicara" else "${s.talker} BICARA".uppercase()
             s.message != null && !s.connected -> s.message
             s.connected -> if (doodle) "Siap bicara" else "SIAP_"
+            isPaused -> if (doodle) "Dijeda. Tekan Lanjutkan room" else "JEDA"
             else -> if (doodle) "Belum terhubung" else "OFFLINE"
         }
         statusView?.text = msg
