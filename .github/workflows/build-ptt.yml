@@ -1,0 +1,113 @@
+# Build APK Raka PTT (walkie-talkie keluarga, aplikasi terpisah dari Raka Hub).
+# Unduhan tetap:  https://github.com/iqbalpas45/RAKA-HUB/releases/download/raka-ptt/RakaPTT.apk
+# Alamat server relay diambil dari variabel repo PTT_SERVER (Settings > Variables), boleh kosong.
+
+name: Build Raka PTT
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ptt-app/**"
+      - "tools/make_ptt_app.py"
+      - "app/src/main/java/com/example/eyeguardmini/ptt/PttService.kt"
+      - "app/src/main/java/com/example/eyeguardmini/ptt/ImaAdpcm.kt"
+      - ".github/workflows/build-ptt.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ptt
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PTT_SERVER: ${{ vars.PTT_SERVER }}
+      PTT_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Siapkan git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # Sumber yang dikirim sebagai satu paket (ptt-app/src.tgz.b64) dibuka sekali lalu disimpan sebagai berkas biasa
+      - name: Buka paket sumber (sekali saja)
+        run: |
+          if [ ! -f ptt-app/src.tgz.b64 ]; then exit 0; fi
+          tr -d ' \n\r' < ptt-app/src.tgz.b64 | base64 -d > /tmp/src.tgz
+          sha256sum /tmp/src.tgz
+          tar -xzf /tmp/src.tgz
+          git rm -q ptt-app/src.tgz.b64
+          git add ptt-app tools/make_ptt_app.py
+          git commit -m "Raka PTT: buka paket sumber [skip ci]"
+          git pull --rebase -q && git push
+
+      - name: Salin mesin PTT dan gambar logo
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          python3 tools/make_ptt_app.py
+
+      - name: Ambil huruf (Doto, Gochi Hand, Space Mono)
+        run: |
+          set -e
+          A=ptt-app/app/src/main/assets/fonts
+          mkdir -p "$A"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/google/fonts.git /tmp/gf
+          git -C /tmp/gf sparse-checkout set ofl/doto ofl/gochihand ofl/spacemono
+          cp "/tmp/gf/ofl/doto/Doto[ROND,wght].ttf" "$A/Doto.ttf"
+          cp /tmp/gf/ofl/gochihand/GochiHand-Regular.ttf "$A/GochiHand.ttf"
+          cp /tmp/gf/ofl/spacemono/SpaceMono-Regular.ttf "$A/SpaceMono-Regular.ttf"
+          cp /tmp/gf/ofl/spacemono/SpaceMono-Bold.ttf "$A/SpaceMono-Bold.ttf"
+          ls -la "$A"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.5"
+
+      - name: Pasang keystore tetap
+        run: |
+          mkdir -p ~/.android
+          base64 -d keystore/debug.keystore.b64 > ~/.android/debug.keystore
+
+      - name: Build APK
+        run: gradle -p ptt-app :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Siapkan berkas
+        id: ver
+        run: |
+          cp ptt-app/app/build/outputs/apk/release/app-release.apk RakaPTT.apk
+          echo "size=$(stat -c%s RakaPTT.apk)" >> "$GITHUB_OUTPUT"
+          echo "md5=$(md5sum RakaPTT.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Terbitkan di release raka-ptt
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: raka-ptt
+          name: Raka PTT
+          body: |
+            Raka PTT 1.0.${{ github.run_number }}: walkie-talkie keluarga dengan dua skin (Doodle dan Dot Matrix).
+            Ukuran: ${{ steps.ver.outputs.size }} byte · MD5: ${{ steps.ver.outputs.md5 }}
+          files: RakaPTT.apk
+          make_latest: false
+
+      - name: Simpan logo untuk landing page
+        run: |
+          git add docs/ptt-logo.png
+          git diff --cached --quiet || (git commit -m "Logo Raka PTT [skip ci]" && git pull --rebase -q && git push)
+
+      - name: Simpan APK sebagai artifact workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: RakaPTT-1.0.${{ github.run_number }}
+          path: RakaPTT.apk
