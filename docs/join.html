@@ -33,8 +33,8 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--g);outline-offset:3
   <div class="code" id="code">····-····-····</div>
   <button class="copy" id="copy" type="button">Salin kode</button>
   <a class="btn" id="open" href="#">Buka di Raka Hub</a>
-  <a class="btn ghost" href="https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk">Belum punya? Unduh Raka Hub</a>
-  <ol>
+  <a class="btn ghost" id="get" href="https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk">Belum punya? Unduh Raka Hub</a>
+  <ol id="steps">
     <li>Pasang Raka Hub, lalu buka menu PTT.</li>
     <li>Tekan "Buka di Raka Hub" di atas, atau ketik kodenya di kolom Gabung.</li>
     <li>Isi nama Anda, lalu tekan Hubungkan.</li>
@@ -44,11 +44,26 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--g);outline-offset:3
 {
 const ALPHA="23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const h=new URLSearchParams(location.hash.slice(1));
+// app=ptt: undangan dari aplikasi Raka PTT (terpisah dari Raka Hub)
+const ptt=h.get('app')==='ptt';
+const APP=ptt
+  ?{name:'Raka PTT',scheme:'rakaptt',pkg:'com.rakahub.ptt',apk:'https://github.com/iqbalpas45/RAKA-HUB/releases/download/raka-ptt/RakaPTT.apk',
+    steps:['Pasang Raka PTT.','Tekan "Buka di Raka PTT" di atas, atau pilih "Gabung pakai kode" lalu ketik kodenya.','Isi nama Anda, lalu tekan Gabung.']}
+  :{name:'Raka Hub',scheme:'rakahub',pkg:'com.rakahub.app',apk:'https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk',steps:null};
 const raw=(h.get('c')||'').toUpperCase().replace(/[^0-9A-Z]/g,'');
 const srv=(h.get('s')||'').trim();
 const ok=raw.length===12&&[...raw].every(ch=>ALPHA.includes(ch));
 const pretty=raw.match(/.{1,4}/g)?.join('-')||'';
 const $=id=>document.getElementById(id);
+if(ptt){
+  document.title='Undangan keluarga · Raka PTT';
+  $('d').textContent='Buka undangan ini di HP Android yang sudah terpasang Raka PTT.';
+  $('open').textContent='Buka di Raka PTT';
+  $('get').textContent='Belum punya? Unduh Raka PTT';
+  $('get').href=APP.apk;
+  $('steps').innerHTML='';
+  APP.steps.forEach(t=>{const li=document.createElement('li');li.textContent=t;$('steps').appendChild(li)});
+}
 if(!ok){
   $('t').textContent='Undangan tidak lengkap';
   $('d').textContent='Link ini tidak berisi kode undangan yang benar. Minta link baru ke anggota keluarga.';
@@ -57,11 +72,11 @@ if(!ok){
 }else{
   $('code').textContent=pretty;
   const q='c='+encodeURIComponent(pretty)+(/^wss?:\/\//.test(srv)?'&s='+encodeURIComponent(srv):'');
-  const fallback=encodeURIComponent('https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk');
+  const fallback=encodeURIComponent(APP.apk);
   const isAndroid=/Android/i.test(navigator.userAgent);
   $('open').href=isAndroid
-    ?'intent://join?'+q+'#Intent;scheme=rakahub;package=com.rakahub.app;S.browser_fallback_url='+fallback+';end'
-    :'rakahub://join?'+q;
+    ?'intent://join?'+q+'#Intent;scheme='+APP.scheme+';package='+APP.pkg+';S.browser_fallback_url='+fallback+';end'
+    :APP.scheme+'://join?'+q;
   $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(pretty);$('copy').textContent='Kode disalin'}catch(e){$('copy').textContent='Salin manual: '+pretty}};
 }
 }
