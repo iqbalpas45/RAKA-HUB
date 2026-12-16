@@ -90,7 +90,7 @@ class PttService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private val http = OkHttpClient.Builder()
-        .pingInterval(20, TimeUnit.SECONDS)
+        .pingInterval(45, TimeUnit.SECONDS) // hemat baterai: radio seluler tidak sering dibangunkan
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
     private var ws: WebSocket? = null
@@ -127,7 +127,6 @@ class PttService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        acquireWakeLock()
         userStopped = false
         _state.update { it.copy(running = true, message = getString(R.string.ptt_connecting)) }
         openSocket()
@@ -199,13 +198,21 @@ class PttService : Service() {
         } catch (e: SecurityException) { /* izin notifikasi ditolak */ }
     }
 
-    @SuppressLint("WakelockTimeout")
-    private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EyeGuardMini:ptt").apply {
-            setReferenceCounted(false)
-            acquire()
+    /**
+     * Hemat baterai: CPU hanya ditahan bangun selama ada suara (bicara atau mendengar).
+     * Saat menunggu, HP boleh tidur; paket masuk dari server tetap membangunkannya.
+     */
+    @Volatile private var receiving = false
+
+    @Synchronized
+    private fun audioAwake(on: Boolean) {
+        if (on) {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val wl = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EyeGuardMini:ptt")
+                .apply { setReferenceCounted(false) }.also { wakeLock = it }
+            wl.acquire(10 * 60_000L) // batas aman 10 menit
+        } else if (!recording && !receiving) {
+            wakeLock?.let { if (it.isHeld) it.release() }
         }
     }
 
@@ -309,7 +316,7 @@ class PttService : Service() {
             return
         }
         val delay = retryDelayMs
-        retryDelayMs = (retryDelayMs * 2).coerceAtMost(30_000L)
+        retryDelayMs = (retryDelayMs * 2).coerceAtMost(60_000L)
         _state.update { it.copy(message = getString(R.string.ptt_reconnecting, (delay / 1000).toInt())) }
         notifyStatus(getString(R.string.ptt_no_signal))
         main.postDelayed({ if (!userStopped && ws == null) openSocket() }, delay)
@@ -368,6 +375,7 @@ class PttService : Service() {
     private fun startRecording() {
         if (recording) return
         recording = true
+        audioAwake(true)
         beep(ToneGenerator.TONE_PROP_BEEP)
         _state.update { it.copy(meTalking = true) }
         notifyStatus(getString(R.string.ptt_you_talking))
@@ -424,6 +432,7 @@ class PttService : Service() {
             beep(ToneGenerator.TONE_PROP_ACK)
         }
         _state.update { it.copy(meTalking = false, waiting = false) }
+        audioAwake(false)
         if (was) notifyStatus(getString(if (_state.value.connected) R.string.ptt_connected else R.string.ptt_no_signal))
     }
 
@@ -451,13 +460,27 @@ class PttService : Service() {
                 .setBufferSizeInBytes(maxOf(minBuf, ImaAdpcm.FRAME_SAMPLES * 2 * 4))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-            track.play()
             var idle = true
+            var quietPolls = 0
             try {
                 while (playing) {
-                    val pcm = playQueue.poll(200, TimeUnit.MILLISECONDS)
-                    if (pcm == null) { idle = true; continue }
+                    // Saat sepi tunggu lebih lama agar CPU tidak sering bangun
+                    val pcm = playQueue.poll(if (idle) 2000L else 200L, TimeUnit.MILLISECONDS)
+                    if (pcm == null) {
+                        // Sepi ±1 detik: matikan pemutar (DSP audio ikut tidur) dan lepas CPU
+                        if (!idle && ++quietPolls >= 5) {
+                            idle = true
+                            track.pause(); track.flush()
+                            receiving = false
+                            audioAwake(false)
+                        }
+                        continue
+                    }
+                    quietPolls = 0
                     if (idle) {
+                        receiving = true
+                        audioAwake(true)
+                        track.play()
                         // Tampung sedikit dulu agar suara tidak patah-patah di sinyal seluler
                         Thread.sleep(120)
                         idle = false
