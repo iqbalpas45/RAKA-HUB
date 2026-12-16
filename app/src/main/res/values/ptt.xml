@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Warna & teks fitur PTT Keluarga (berkas terpisah agar strings.xml/colors.xml asli tidak berubah) -->
+<resources>
+    <color name="ptt_live">#FF6A13</color>
+    <color name="ptt_live_ring">#C24E0A</color>
+
+    <string name="ptt_title">PTT Keluarga</string>
+    <string name="ptt_subtitle">Walkie-talkie lewat data seluler</string>
+    <string name="ptt_open">PTT</string>
+    <string name="ptt_back">Kembali</string>
+    <string name="ptt_channel_name">PTT Keluarga</string>
+
+    <string name="ptt_settings">Pengaturan channel</string>
+    <string name="ptt_server">Alamat server (wss://…)</string>
+    <string name="ptt_name">Nama Anda</string>
+    <string name="ptt_volume_ptt">Tahan tombol volume bawah untuk bicara</string>
+    <string name="ptt_battery">Izinkan berjalan di latar belakang</string>
+
+    <string name="ptt_connect">Hubungkan</string>
+    <string name="ptt_disconnect">Putuskan</string>
+    <string name="ptt_btn_hold">TAHAN\nuntuk bicara</string>
+    <string name="ptt_btn_talking">BICARA…\nlepas untuk kirim</string>
+    <string name="ptt_btn_listening">MENDENGAR…</string>
+
+    <string name="ptt_offline">Belum terhubung</string>
+    <string name="ptt_connecting">Menghubungkan…</string>
+    <string name="ptt_connected">Terhubung, siap bicara</string>
+    <string name="ptt_waiting">Meminta giliran bicara…</string>
+    <string name="ptt_you_talking">Anda sedang bicara</string>
+    <string name="ptt_someone_talking">%1$s sedang bicara</string>
+    <string name="ptt_busy">%1$s masih bicara, tunggu sebentar</string>
+    <string name="ptt_members">%1$d online: %2$s</string>
+    <string name="ptt_no_signal">Sinyal putus, mencoba lagi…</string>
+    <string name="ptt_reconnecting">Koneksi putus. Mencoba lagi dalam %1$d detik…</string>
+    <string name="ptt_not_connected">Belum terhubung ke server</string>
+    <string name="ptt_rejected">Ditolak server: %1$s</string>
+    <string name="ptt_bad_url">Alamat server tidak valid</string>
+    <string name="ptt_need_settings">Isi nama, alamat server (wss://…), dan kode undangan keluarga dulu</string>
+    <string name="ptt_need_mic">Izin mikrofon diperlukan untuk PTT</string>
+    <string name="ptt_mic_error">Mikrofon tidak bisa dipakai (mungkin sedang dipakai aplikasi lain)</string>
+    <string name="ptt_start_failed">PTT gagal dimulai. Buka layar PTT lalu tekan Hubungkan lagi.</string>
+    <string name="ptt_battery_ok">Sudah diizinkan berjalan di latar belakang</string>
+
+    <!-- Kode undangan keluarga -->
+    <string name="ptt_server_hint">Alamat server sama untuk semua anggota. Biasanya sudah terisi dari link undangan.</string>
+    <string name="ptt_need_server">Isi alamat server (wss://…) dulu</string>
+    <string name="ptt_no_family">Belum bergabung ke keluarga</string>
+    <string name="ptt_join_title">Gabung ke keluarga</string>
+    <string name="ptt_join_hint">Masukkan kode undangan dari orang tua, atau buka link undangan yang dikirim lewat chat.</string>
+    <string name="ptt_code_hint">Kode undangan (mis. K7QM-4XRP-9TBW)</string>
+    <string name="ptt_join">Gabung</string>
+    <string name="ptt_create">Buat keluarga baru</string>
+    <string name="ptt_code_format">Kode undangan harus 12 huruf/angka, misalnya K7QM-4XRP-9TBW</string>
+    <string name="ptt_family_code">Kode undangan keluarga · hanya bagikan ke keluarga</string>
+    <string name="ptt_invite">Undang</string>
+    <string name="ptt_qr">Kode QR</string>
+    <string name="ptt_leave">Keluar</string>
+    <string name="ptt_leave_title">Keluar dari keluarga?</string>
+    <string name="ptt_leave_msg">Kode undangan dihapus dari HP ini. Untuk bergabung lagi, minta kode atau link undangan ke anggota keluarga.</string>
+    <string name="ptt_create_title">Buat keluarga baru</string>
+    <string name="ptt_create_msg">Server akan membuat kode undangan unik. Bagikan kode itu hanya ke anggota keluarga. Isi kunci pembuat jika server Anda memakainya.</string>
+    <string name="ptt_create_key_hint">Kunci pembuat (kosongkan jika tidak ada)</string>
+    <string name="ptt_create_yes">Buat</string>
+    <string name="ptt_creating">Membuat keluarga…</string>
+    <string name="ptt_created_title">Keluarga dibuat</string>
+    <string name="ptt_created_msg">Kode undangan: %1$s\n\nKirim ke anggota keluarga lewat tombol Undang, atau tunjukkan kode QR-nya.</string>
+    <string name="ptt_create_failed">Gagal membuat keluarga: %1$s</string>
+    <string name="ptt_later">Nanti</string>
+    <string name="ptt_cancel">Batal</string>
+    <string name="ptt_close">Tutup</string>
+    <string name="ptt_qr_title">Undangan %1$s</string>
+    <string name="ptt_qr_msg">Pindai dengan kamera HP anggota keluarga.</string>
+    <string name="ptt_invite_received">Kode undangan diterima. Tekan Hubungkan untuk masuk.</string>
+    <string name="ptt_replace_title">Ganti keluarga?</string>
+    <string name="ptt_replace_msg">HP ini sudah bergabung ke keluarga lain. Ganti dengan undangan %1$s?</string>
+    <string name="ptt_replace_yes">Ganti</string>
+    <string name="ptt_code_invalid">Kode undangan tidak dikenali server. Periksa lagi kodenya.</string>
+    <string name="ptt_code_revoked">Kode undangan ini sudah dicabut. Minta kode baru ke orang tua.</string>
+    <string name="ptt_too_many">Terlalu banyak kode salah. Tunggu 10 menit lalu coba lagi.</string>
+</resources>
