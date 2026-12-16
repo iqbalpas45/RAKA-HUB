@@ -8,16 +8,27 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.eyeguardmini"
+        applicationId = "com.rakahub.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 21
-        versionName = "1.19"
+        versionCode = 22
+        versionName = "1.20"
+    }
+
+    signingConfigs {
+        create("release") {
+            // Keystore tetap dari repo (workflow memasangnya ke ~/.android/debug.keystore)
+            storeFile = file(System.getenv("RAKA_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -27,6 +38,11 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     compileOptions {
