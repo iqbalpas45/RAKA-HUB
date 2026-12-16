@@ -26,6 +26,9 @@ NEW_PKG = os.path.join(DST, "java", "com", "rakahub", "ptt")
 def copy_engine():
     os.makedirs(NEW_PKG, exist_ok=True)
     for name in ("PttService.kt", "ImaAdpcm.kt"):
+        # Raka PTT punya PttService sendiri (bisa dua room sekaligus); jangan ditimpa
+        if name == "PttService.kt" and os.path.exists(os.path.join(NEW_PKG, name)):
+            continue
         with open(os.path.join(OLD_PKG, name), encoding="utf-8") as f:
             s = f.read()
         s = s.replace("package com.example.eyeguardmini.ptt", "package com.rakahub.ptt")

@@ -16,6 +16,7 @@ object PttPrefs {
     const val KEY_ROOMS = "rooms"          // daftar room yang pernah dimasuki (terbaru dulu), untuk pindah/masuk lagi
     const val KEY_ROOM_NAMES = "room_names" // nama room per kode (JSON), hanya disimpan di HP ini
     const val ROOM_NAME_MAX = 24
+    const val KEY_SECOND = "second_room"  // room kedua untuk tombol B di widget
 
     const val SKIN_DOT = "dot"
     const val SKIN_DOODLE = "doodle"
@@ -63,6 +64,14 @@ object PttPrefs {
         "Gabung walkie-talkie keluarga di Raka PTT." +
             (if (room.isNotBlank()) "\nRoom: ${room.trim()}" else "") +
             "\nKode undangan: ${prettyCode(code)}\nKetuk: ${inviteLink(code, server, room)}"
+
+    /** Room kedua (tombol B widget), "" bila tidak dipakai atau sama dengan room utama. */
+    fun second(p: SharedPreferences): String =
+        normalizeCode(p.getString(KEY_SECOND, "").orEmpty()).takeIf { isCodeValid(it) && it != code(p) }.orEmpty()
+
+    fun setSecond(p: SharedPreferences, code: String) {
+        p.edit().putString(KEY_SECOND, normalizeCode(code)).apply()
+    }
 
     // ---------- Nama room ----------
 
