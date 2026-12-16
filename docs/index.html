@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Raka Hub · Unduh aplikasi</title>
 <meta name="description" content="Raka Hub: pelindung jarak mata anak dan walkie-talkie keluarga (PTT) dalam satu aplikasi Android. Unduh APK terbaru.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%2312a150'/%3E%3Cpath d='M12 5 6.5 7v4.2c0 3.5 2.4 5.6 5.5 6.3 3.1-.7 5.5-2.8 5.5-6.3V7z' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -28,14 +28,14 @@ h1,h2,h3{letter-spacing:-.02em;line-height:1.08;margin:0}
 nav{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 nav .in{display:flex;align-items:center;gap:20px;height:64px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;text-decoration:none}
-.mark{width:34px;height:34px;border-radius:11px;background:var(--g);display:grid;place-items:center}
+.logo{width:34px;height:34px;border-radius:9px;display:block}
 nav .links{margin-left:auto;display:flex;gap:22px;font-size:14px;font-weight:600;color:var(--mu)}
 nav .links a{text-decoration:none}
 nav .btn{height:42px;padding:0 18px;font-size:14px}
 @media(max-width:700px){nav .links{display:none}nav .btn{margin-left:auto}}
 </style>
 <nav><div class="in">
-  <a class="brand" href="#"><span class="mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg></span>Raka Hub</a>
+  <a class="brand" href="#"><img class="logo" src="logo.png" alt="" width="34" height="34" onerror="this.style.display='none'">Raka Hub</a>
   <div class="links"><a href="#fitur">Fitur</a><a href="#pasang">Cara pasang</a><a href="#tanya">Tanya jawab</a></div>
   <a class="btn" href="#unduh">Unduh</a>
 </div></nav>
@@ -140,10 +140,10 @@ section{padding:72px 0}
   <div class="steps">
     <div class="s"><h3>Unduh APK</h3><p>Tekan tombol Unduh di HP Android, atau pindai kode QR dari komputer.</p></div>
     <div class="s"><h3>Izinkan pemasangan</h3><p>Buka berkas RakaHub.apk. Jika diminta, aktifkan "Izinkan dari sumber ini" untuk browser Anda.</p></div>
-    <div class="s"><h3>Pasang & buka</h3><p>Tekan Pasang. Jika Play Protect bertanya, pilih "Tetap pasang".</p></div>
+    <div class="s"><h3>Pasang & buka</h3><p>Tekan Pasang. Jika Play Protect memblokir, tekan "Detail lainnya" lalu "Tetap instal".</p></div>
     <div class="s"><h3>Beri izin</h3><p>Izinkan kamera, tampil di atas aplikasi lain, notifikasi, dan mikrofon (untuk PTT).</p></div>
   </div>
-  <div class="warn">Sudah memasang EyeGuardMini versi lama? Hapus dulu aplikasi lama sebelum memasang Raka Hub, karena kunci tanda tangannya berbeda.</div>
+  <div class="warn">Raka Hub terpasang sebagai aplikasi terpisah dari EyeGuardMini lama. Hapus EyeGuardMini jika sudah tidak dipakai, supaya kamera tidak dipakai dua aplikasi sekaligus.</div>
 </div></section>
 
 <style>
@@ -163,7 +163,7 @@ details p{margin:0 0 16px;color:var(--mu)}
     <details><summary>Bisakah orang lain masuk ke channel keluarga kami?</summary><p>Tidak tanpa kode undangan. Kode dibuat acak dan ditandatangani server, jadi tidak bisa ditebak, dan percobaan kode salah dibatasi. Jika kode bocor, buat keluarga baru dan kode lama bisa dicabut.</p></details>
     <details><summary>Apakah PTT jalan saat layar terkunci?</summary><p>Ya. Selama terhubung, suara anggota lain langsung diputar walaupun layar mati. Izinkan Raka Hub berjalan di latar belakang agar tidak dimatikan penghemat baterai.</p></details>
     <details><summary>Bagaimana cara memperbarui?</summary><p>Aplikasi memeriksa versi baru sendiri dan menawarkan pembaruan. Bisa juga unduh ulang dari halaman ini.</p></details>
-    <details><summary>Kenapa muncul peringatan keamanan saat memasang?</summary><p>Android selalu memperingatkan aplikasi yang dipasang di luar Play Store. Raka Hub adalah aplikasi keluarga yang dipasang langsung (sideload).</p></details>
+    <details><summary>Kenapa muncul peringatan atau diblokir Play Protect?</summary><p>Play Protect berhati-hati pada aplikasi di luar Play Store yang memakai kamera, tampil di atas aplikasi lain, dan Aksesibilitas, karena Raka Hub butuh semuanya untuk mengunci layar. Tekan "Detail lainnya" lalu "Tetap instal". Jika tombol itu tidak ada, matikan sementara "Pindai aplikasi dengan Play Protect" di Play Store, pasang Raka Hub, lalu nyalakan lagi.</p></details>
   </div>
 </div></section>
 
