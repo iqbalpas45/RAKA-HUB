@@ -1,0 +1,17 @@
+# Server relay Raka PTT di Render (gratis, Singapura).
+# PTT_SECRET dibuat acak oleh Render dan tidak pernah ditulis di repo.
+services:
+  - type: web
+    name: raka-ptt-relay
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: ptt-server
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /
+    envVars:
+      - key: PTT_SECRET
+        generateValue: true
+      - key: NODE_VERSION
+        value: "20"
