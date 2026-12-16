@@ -60,7 +60,7 @@ if(!ok){
   const fallback=encodeURIComponent('https://github.com/iqbalpas45/RAKA-HUB/releases/latest/download/RakaHub.apk');
   const isAndroid=/Android/i.test(navigator.userAgent);
   $('open').href=isAndroid
-    ?'intent://join?'+q+'#Intent;scheme=rakahub;package=com.example.eyeguardmini;S.browser_fallback_url='+fallback+';end'
+    ?'intent://join?'+q+'#Intent;scheme=rakahub;package=com.rakahub.app;S.browser_fallback_url='+fallback+';end'
     :'rakahub://join?'+q;
   $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(pretty);$('copy').textContent='Kode disalin'}catch(e){$('copy').textContent='Salin manual: '+pretty}};
 }
