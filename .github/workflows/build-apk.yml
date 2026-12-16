@@ -16,6 +16,7 @@ on:
     paths:
       - "app/**"
       - "tools/**"
+      - "branding/**"
       - "keystore/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -90,15 +91,26 @@ jobs:
           fi
           base64 -d keystore/debug.keystore.b64 > ~/.android/debug.keystore
 
-      - name: Build APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      # Ikon aplikasi dari branding/logo.png (atau .jpg); tanpa logo, ikon bawaan dipakai
+      - name: Buat ikon dari logo
+        run: |
+          LOGO=$(ls branding/logo.png branding/logo.jpg branding/logo.jpeg 2>/dev/null | head -1 || true)
+          if [ -z "$LOGO" ]; then
+            echo "Logo belum ada di branding/, pakai ikon bawaan."
+            exit 0
+          fi
+          python3 -m pip install --quiet --break-system-packages pillow
+          python3 tools/make_icons.py "$LOGO"
+
+      - name: Build APK (release bertanda tangan)
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Baca versi
         id: ver
         run: |
           NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
           CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
-          cp app/build/outputs/apk/debug/app-debug.apk RakaHub.apk
+          cp app/build/outputs/apk/release/app-release.apk RakaHub.apk
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c%s RakaHub.apk)" >> "$GITHUB_OUTPUT"
@@ -133,6 +145,8 @@ jobs:
               f.write("\n")
           EOF
           git add docs/version.json
+          # Ikon & logo hasil branding ikut disimpan agar repo sama dengan APK
+          git add docs/logo.png app/src/main/res app/src/main/AndroidManifest.xml 2>/dev/null || true
           git diff --cached --quiet || (git commit -m "Perbarui version.json ke ${{ steps.ver.outputs.name }}" && git pull --rebase -q && git push)
 
       - name: Simpan APK sebagai artifact workflow
