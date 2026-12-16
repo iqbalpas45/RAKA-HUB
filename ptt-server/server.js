@@ -1,0 +1,219 @@
+// Server relay PTT Keluarga untuk Raka Hub.
+// Meneruskan suara dari satu anggota ke anggota lain di keluarga yang sama.
+// Tidak ada suara yang disimpan.
+//
+// PRIVASI: tiap keluarga punya KODE UNDANGAN unik, mis. K7QM-4XRP-9TBW.
+//   - 6 karakter pertama = ID keluarga acak, 6 karakter terakhir = tanda tangan HMAC dari PTT_SECRET.
+//   - Tanpa PTT_SECRET, kode tidak bisa dipalsukan; menebak kode yang sah ±1 banding 900 juta,
+//     dan tiap alamat IP dibatasi 10 percobaan salah per 10 menit.
+//   - Kode tidak disimpan di disk, jadi tetap berlaku walau server restart (cocok untuk hosting gratis).
+//
+// Variabel lingkungan:
+//   PTT_SECRET  WAJIB, rahasia acak panjang (min. 16 karakter). Jangan diganti: semua kode jadi tidak berlaku.
+//   CREATE_KEY  opsional. Jika diisi, membuat keluarga baru perlu kunci ini (agar orang lain tidak memakai server Anda).
+//   REVOKED     opsional. Daftar kode yang dicabut, dipisah koma.
+//   PORT        port (bawaan 8080; Render/Railway mengisinya sendiri)
+//
+// HTTP:
+//   POST /family  body {"key":"..."}  -> {"code":"XXXX-XXXX-XXXX"}
+// WebSocket (wss://host/?code=KODE&name=NAMA):
+//   teks  {"t":"start"} / {"t":"end"}  minta / lepas giliran bicara
+//   biner potongan suara (diteruskan hanya dari pemegang giliran)
+//   server -> {"t":"members","names":[..]}, {"t":"talk","name":..}, {"t":"idle"},
+//             {"t":"granted"}, {"t":"busy","name":..}
+//   tutup: 4004 kode tidak valid, 4003 kode dicabut, 4029 terlalu banyak percobaan
+
+const http = require("http");
+const crypto = require("crypto");
+const { WebSocketServer } = require("ws");
+
+const PORT = Number(process.env.PORT) || 8080;
+const SECRET = process.env.PTT_SECRET || "";
+const CREATE_KEY = process.env.CREATE_KEY || "";
+const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // tanpa 0/O, 1/I/L agar tidak tertukar
+const ID_LEN = 6;
+const MAC_LEN = 6;
+const MAX_TALK_MS = 60_000;
+const MAX_FRAME = 4096;
+
+if (SECRET.length < 16) {
+  console.error("PTT_SECRET wajib diisi (minimal 16 karakter acak). Contoh membuat: openssl rand -hex 24");
+  process.exit(1);
+}
+
+// ---------- Kode undangan ----------
+
+function normalize(code) {
+  return String(code || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+}
+
+function mac(id) {
+  const h = crypto.createHmac("sha256", SECRET).update("raka-family:" + id).digest();
+  let out = "";
+  for (let i = 0; i < MAC_LEN; i++) out += ALPHABET[h[i] % ALPHABET.length];
+  return out;
+}
+
+function pretty(c) {
+  return c.match(/.{1,4}/g).join("-");
+}
+
+function newCode() {
+  let id = "";
+  for (let i = 0; i < ID_LEN; i++) id += ALPHABET[crypto.randomInt(ALPHABET.length)];
+  return pretty(id + mac(id));
+}
+
+const revoked = new Set((process.env.REVOKED || "").split(",").map(normalize).filter(Boolean));
+
+/** Mengembalikan ID keluarga jika kode sah, "revoked" jika dicabut, atau null. */
+function verify(code) {
+  const c = normalize(code);
+  if (c.length !== ID_LEN + MAC_LEN || [...c].some((ch) => !ALPHABET.includes(ch))) return null;
+  const id = c.slice(0, ID_LEN);
+  const a = Buffer.from(c.slice(ID_LEN));
+  const b = Buffer.from(mac(id));
+  if (!crypto.timingSafeEqual(a, b)) return null;
+  if (revoked.has(c)) return "revoked";
+  return id;
+}
+
+// ---------- Batas percobaan per IP ----------
+
+const buckets = new Map(); // key -> {n, until}
+function limited(key, max, windowMs) {
+  const now = Date.now();
+  let b = buckets.get(key);
+  if (!b || b.until < now) buckets.set(key, (b = { n: 0, until: now + windowMs }));
+  return b.n >= max ? true : (b.n++, false);
+}
+function isBlocked(key, max) {
+  const b = buckets.get(key);
+  return !!b && b.until > Date.now() && b.n >= max;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, b] of buckets) if (b.until < now) buckets.delete(k);
+}, 60_000);
+
+function clientIp(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return fwd || req.socket.remoteAddress || "?";
+}
+
+// ---------- HTTP ----------
+
+function json(res, status, obj) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(obj));
+}
+
+const server = http.createServer((req, res) => {
+  if (req.method === "POST" && req.url.split("?")[0] === "/family") {
+    let body = "";
+    req.on("data", (d) => {
+      body += d;
+      if (body.length > 1024) req.destroy();
+    });
+    req.on("end", () => {
+      const ip = clientIp(req);
+      if (limited("create:" + ip, 20, 3_600_000)) return json(res, 429, { error: "Terlalu sering membuat keluarga, coba lagi nanti" });
+      let key = "";
+      try { key = String(JSON.parse(body || "{}").key || ""); } catch { /* kosong */ }
+      if (CREATE_KEY && key !== CREATE_KEY) return json(res, 403, { error: "Kunci pembuat salah" });
+      json(res, 200, { code: newCode() });
+    });
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+  res.end("Raka Hub PTT relay ok\n");
+});
+
+// ---------- WebSocket ----------
+
+const wss = new WebSocketServer({ server, maxPayload: MAX_FRAME });
+const rooms = new Map(); // id -> { clients:Set, floor, floorTimer }
+
+function clean(s, max) {
+  return String(s || "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, max);
+}
+function send(ws, obj) {
+  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
+}
+function broadcast(room, obj, except) {
+  const msg = JSON.stringify(obj);
+  for (const c of room.clients) if (c !== except && c.readyState === c.OPEN) c.send(msg);
+}
+function members(room) {
+  broadcast(room, { t: "members", names: [...room.clients].map((c) => c.pttName) });
+}
+function releaseFloor(room) {
+  clearTimeout(room.floorTimer);
+  room.floor = null;
+  broadcast(room, { t: "idle" });
+}
+
+wss.on("connection", (ws, req) => {
+  const ip = clientIp(req);
+  if (isBlocked("join:" + ip, 10)) return ws.close(4029, "terlalu banyak percobaan, tunggu 10 menit");
+  const q = new URL(req.url, "http://x").searchParams;
+  const id = verify(q.get("code"));
+  if (id === null) {
+    limited("join:" + ip, 10, 600_000);
+    return ws.close(4004, "kode undangan tidak valid");
+  }
+  if (id === "revoked") return ws.close(4003, "kode undangan sudah dicabut");
+
+  ws.pttName = clean(q.get("name"), 24) || "Tanpa nama";
+  ws.isAlive = true;
+  ws.on("pong", () => (ws.isAlive = true));
+
+  let room = rooms.get(id);
+  if (!room) rooms.set(id, (room = { clients: new Set(), floor: null, floorTimer: null }));
+  room.clients.add(ws);
+  members(room);
+  if (room.floor) send(ws, { t: "talk", name: room.floor.pttName });
+
+  ws.on("message", (data, isBinary) => {
+    if (isBinary) {
+      if (room.floor !== ws) return;
+      for (const c of room.clients) if (c !== ws && c.readyState === c.OPEN) c.send(data, { binary: true });
+      return;
+    }
+    let m;
+    try { m = JSON.parse(data.toString()); } catch { return; }
+    if (m.t === "start") {
+      if (room.floor && room.floor !== ws) return send(ws, { t: "busy", name: room.floor.pttName });
+      room.floor = ws;
+      clearTimeout(room.floorTimer);
+      room.floorTimer = setTimeout(() => room.floor === ws && releaseFloor(room), MAX_TALK_MS);
+      send(ws, { t: "granted" });
+      broadcast(room, { t: "talk", name: ws.pttName }, ws);
+    } else if (m.t === "end") {
+      if (room.floor === ws) releaseFloor(room);
+    }
+  });
+
+  ws.on("close", () => {
+    room.clients.delete(ws);
+    if (room.floor === ws) releaseFloor(room);
+    if (room.clients.size === 0) { clearTimeout(room.floorTimer); rooms.delete(id); }
+    else members(room);
+  });
+});
+
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 25_000);
+
+module.exports = { newCode, verify, normalize };
+
+if (require.main === module) {
+  server.listen(PORT, () =>
+    console.log(`Raka Hub PTT relay di port ${PORT}${CREATE_KEY ? " (buat keluarga perlu CREATE_KEY)" : ""}`)
+  );
+}
