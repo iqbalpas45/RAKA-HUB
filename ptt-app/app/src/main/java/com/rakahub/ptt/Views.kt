@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.View
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -77,9 +79,23 @@ class QrView(ctx: Context) : View(ctx) {
 /** Tombol bicara besar. Digambar sendiri sesuai skin; tahan untuk bicara. */
 class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: Float) : View(ctx) {
     var talking = false
-        set(v) { field = v; invalidate() }
+        set(v) {
+            if (v && !field) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+            field = v; invalidate()
+        }
     var listening = false
         set(v) { field = v; invalidate() }
+
+    /** Jari sedang menekan tombol: tombol mengecil, bergetar, dan berubah warna sebelum giliran bicara didapat. */
+    var held = false
+        set(v) {
+            if (field == v) return
+            field = v
+            val s = if (v) 0.9f else 1f
+            animate().scaleX(s).scaleY(s).setDuration(if (v) 80L else 180L).start()
+            if (v) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+            invalidate()
+        }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val outer = if (doodle) SketchDrawable("circle", 0xFF4A4A4A.toInt(), null, 1.6f * dp, 46) else null
     private val inner = if (doodle) SketchDrawable("circle", 0xFF2A2A2A.toInt(), null, 1.4f * dp, 47) else null
@@ -112,25 +128,45 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
         micPath.offset((w - ms) / 2f, if (doodle) h * 0.22f else (h - ms) / 2f)
     }
 
+    /** Gelombang yang memancar keluar saat bicara (oranye) atau mendengar (biru). */
+    private fun drawWaves(canvas: Canvas, color: Int, periodMs: Long) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val t = (SystemClock.uptimeMillis() % periodMs).toFloat() / periodMs
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f * dp
+        for (k in 0 until 2) {
+            val f = (t + k * 0.5f) % 1f
+            paint.color = color
+            paint.alpha = ((1f - f) * 200).toInt()
+            canvas.drawCircle(w / 2f, h / 2f, w * (0.3f + 0.2f * f) - 2f * dp, paint)
+        }
+        paint.alpha = 255
+        paint.style = Paint.Style.FILL
+        postInvalidateOnAnimation()
+    }
+
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
+        val wait = held && !talking
+        if (talking) drawWaves(canvas, if (doodle) 0xFFFF9F1C.toInt() else 0xFFFF4D1F.toInt(), 900L)
+        else if (listening) drawWaves(canvas, if (doodle) 0xFF1EA7FF.toInt() else 0xFF2E6BE6.toInt(), 1600L)
         if (doodle) {
             val on = talking
-            outer!!.color = if (on) 0xFFFF9F1C.toInt() else if (listening) 0xFF1EA7FF.toInt() else 0xFF4A4A4A.toInt()
-            inner!!.color = if (on) 0xFFFFD60A.toInt() else 0xFF2A2A2A.toInt()
+            outer!!.color = when { on -> 0xFFFF9F1C.toInt(); wait -> 0xFFFFD60A.toInt(); listening -> 0xFF1EA7FF.toInt(); else -> 0xFF4A4A4A.toInt() }
+            inner!!.color = when { on -> 0xFFFFD60A.toInt(); wait -> 0xFF2ECC71.toInt(); else -> 0xFF2A2A2A.toInt() }
             outer.draw(canvas); inner.draw(canvas)
-            micColor = if (on) 0xFFFF9F1C.toInt() else 0xFFFF453A.toInt()
+            micColor = when { on -> 0xFFFF9F1C.toInt(); wait -> 0xFFFFD60A.toInt(); else -> 0xFFFF453A.toInt() }
             strokeMic(canvas)
-            val word = when { on -> "BICARA"; listening -> "DENGAR"; else -> "TAHAN" }
+            val word = when { on -> "BICARA"; wait -> "TUNGGU"; listening -> "DENGAR"; else -> "TAHAN" }
             val size = w * 0.15f
-            Doodle.draw(canvas, word, (w - Doodle.width(word, size)) / 2f, h * 0.5f, size, if (on) 0 else 3, null, paint)
+            Doodle.draw(canvas, word, (w - Doodle.width(word, size)) / 2f, h * 0.5f, size, if (on || wait) 0 else 3, null, paint)
         } else {
             val on = talking
-            ring1!!.color = if (on) 0xFFFF4D1F.toInt() else if (listening) 0xFF2E6BE6.toInt() else 0xFF4A4644.toInt()
-            ring2!!.color = if (on) 0xFFFF8A5C.toInt() else 0xFF6B6562.toInt()
+            ring1!!.color = when { on -> 0xFFFF4D1F.toInt(); wait -> 0xFFFFC233.toInt(); listening -> 0xFF2E6BE6.toInt(); else -> 0xFF4A4644.toInt() }
+            ring2!!.color = when { on -> 0xFFFF8A5C.toInt(); wait -> 0xFFFFE08A.toInt(); else -> 0xFF6B6562.toInt() }
             ring1.draw(canvas); ring2.draw(canvas)
             paint.style = Paint.Style.FILL
-            paint.color = if (listening && !on) 0xFF2E6BE6.toInt() else 0xFFFF4D1F.toInt()
+            paint.color = when { wait -> 0xFFFFC233.toInt(); listening && !on -> 0xFF2E6BE6.toInt(); else -> 0xFFFF4D1F.toInt() }
             if (on) paint.setShadowLayer(28 * dp, 0f, 0f, 0x99FF4D1F.toInt()) else paint.clearShadowLayer()
             canvas.drawCircle(w / 2f, h / 2f, w * 0.2f, paint)
             paint.clearShadowLayer()

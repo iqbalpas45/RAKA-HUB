@@ -114,6 +114,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Tanya izin popup panggilan setelah pertanyaan baterai, supaya dua layar pengaturan tidak bertabrakan
+        if (screen == "talk" && prefs.getBoolean("asked_battery", false)) askFullScreenOnce()
+    }
+
+    /** Android 14+: popup "panggilan masuk" layar penuh perlu izin khusus dari pengguna. */
+    private fun askFullScreenOnce() {
+        if (Build.VERSION.SDK_INT < 34 || prefs.getBoolean("asked_fsi", false)) return
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (nm.canUseFullScreenIntent()) return
+        prefs.edit().putBoolean("asked_fsi", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Izinkan popup panggilan?")
+            .setMessage("Supaya saat keluarga bicara muncul layar seperti telepon masuk (juga saat layar terkunci), izinkan Raka PTT memakai notifikasi layar penuh.")
+            .setPositiveButton("Buka pengaturan") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                } catch (e: Exception) { }
+            }
+            .setNegativeButton("Nanti", null)
+            .show()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleInvite(intent)
@@ -134,7 +158,7 @@ class MainActivity : ComponentActivity() {
     // Tombol volume bawah = tombol bicara saat di layar bicara
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && screen == "talk" && PttService.state.value.connected) {
-            if (event.repeatCount == 0) PttService.pressTalk()
+            if (event.repeatCount == 0) { talkView?.held = true; PttService.pressTalk() }
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -142,6 +166,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && screen == "talk" && PttService.state.value.connected) {
+            talkView?.held = false
             PttService.releaseTalk()
             return true
         }
@@ -534,8 +559,8 @@ class MainActivity : ComponentActivity() {
         val talk = TalkButtonView(this, doodle, resources.displayMetrics.density)
         talk.setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.isPressed = true; startTalkOrConnect() }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; PttService.releaseTalk() }
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; talk.held = true; startTalkOrConnect() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; talk.held = false; PttService.releaseTalk() }
             }
             true
         }
