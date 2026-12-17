@@ -70,10 +70,13 @@ object PttPrefs {
     /** Pemakaian bandwidth server bulan ini. [estimate] = hitungan server sendiri, bukan angka resmi Render. */
     data class Usage(val used: Long, val limit: Long, val estimate: Boolean, val reset: Long)
 
-    fun usage(p: SharedPreferences): Usage? = try {
-        val j = org.json.JSONObject(p.getString(KEY_USAGE, null) ?: return null)
-        Usage(j.optLong("used"), j.optLong("limit"), j.optBoolean("est", true), j.optLong("reset"))
-    } catch (e: Exception) { null }
+    fun usage(p: SharedPreferences): Usage? {
+        val raw = p.getString(KEY_USAGE, null) ?: return null
+        return try {
+            val j = org.json.JSONObject(raw)
+            Usage(j.optLong("used"), j.optLong("limit"), j.optBoolean("est", true), j.optLong("reset"))
+        } catch (e: Exception) { null }
+    }
 
     fun setUsage(p: SharedPreferences, u: Usage) {
         val j = org.json.JSONObject().put("used", u.used).put("limit", u.limit).put("est", u.estimate).put("reset", u.reset)
