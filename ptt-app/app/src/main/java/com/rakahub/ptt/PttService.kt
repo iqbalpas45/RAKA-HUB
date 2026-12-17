@@ -52,7 +52,8 @@ data class PttState(
     val meTalking: Boolean = false,
     val waiting: Boolean = false,    // menunggu giliran dari server
     val message: String? = null,     // pesan status/galat terakhir
-    val code: String = ""            // kode room ini
+    val code: String = "",           // kode room ini
+    val locs: Map<String, PttGeo.Loc> = emptyMap() // posisi terakhir anggota lain (bila dibagikan)
 )
 
 /**
@@ -215,8 +216,17 @@ class PttService : Service() {
             Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             else -> 0
         }
+        // Lokasi saat bicara (juga dari widget saat layar mati) perlu jenis layanan "location".
+        // Bila Android menolaknya, ulangi tanpa lokasi agar PTT tetap jalan.
+        val withLoc = if (Build.VERSION.SDK_INT >= 29 && PttGeo.hasPermission(this))
+            type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else type
         return try {
-            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(getString(R.string.ptt_connecting)), type)
+            try {
+                ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(getString(R.string.ptt_connecting)), withLoc)
+            } catch (e: Exception) {
+                if (withLoc == type) throw e
+                ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(getString(R.string.ptt_connecting)), type)
+            }
             true
         } catch (e: Exception) {
             // Android 14: layanan mikrofon hanya boleh dimulai saat aplikasi terbuka
@@ -321,12 +331,13 @@ class PttService : Service() {
                 "members" -> {
                     val arr = m.optJSONArray("names")
                     val names = (0 until (arr?.length() ?: 0)).map { arr!!.optString(it) }
-                    link.flow.update { it.copy(members = names) }
+                    link.flow.update { st -> st.copy(members = names, locs = st.locs.filterKeys { it in names }) }
                 }
                 "talk" -> {
                     val name = m.optString("name")
                     beep(ToneGenerator.TONE_PROP_BEEP)
                     link.flow.update { it.copy(talker = name) }
+                    main.post { redrawMap() }
                     val who = if (link.isPrimary && secondary == null) name else "$name (${link.label})"
                     notifyStatus(getString(R.string.ptt_someone_talking, who))
                 }
@@ -338,6 +349,15 @@ class PttService : Service() {
                 "granted" -> {
                     if (wantTalk && talkLink === link) startRecording() else sendJson(link, "end")
                     link.flow.update { it.copy(waiting = false) }
+                }
+                "loc" -> {
+                    val name = m.optString("name")
+                    val lat = m.optDouble("lat"); val lon = m.optDouble("lon")
+                    if (name.isNotEmpty() && !lat.isNaN() && !lon.isNaN()) {
+                        val l = PttGeo.Loc(lat, lon, m.optInt("acc"), m.optLong("ts", System.currentTimeMillis()))
+                        link.flow.update { it.copy(locs = it.locs + (name to l)) }
+                        main.post { redrawMap() }
+                    }
                 }
                 "usage" -> {
                     val u = PttPrefs.Usage(m.optLong("used"), m.optLong("limit"),
@@ -441,6 +461,23 @@ class PttService : Service() {
         talkLink = link
         link.flow.update { it.copy(waiting = true, message = null) }
         sendJson(link, "start")
+        if (PttPrefs.shareLoc(PttPrefs.get(this), link.code)) {
+            PttGeo.fetch(this) { l ->
+                link.ws?.send(JSONObject().put("t", "loc").put("lat", l.lat).put("lon", l.lon).put("acc", l.acc).toString())
+                redrawMap()
+            }
+        }
+    }
+
+    /** Gambar ulang minimap (widget, layar bicara, popup) dari posisi anggota kedua room. */
+    private fun redrawMap() {
+        val a = _state.value
+        val b = _second.value
+        val others = b.locs + a.locs
+        if (others.isEmpty() && PttGeo.me.value == null) return
+        val talker = a.talker ?: b.talker
+        val focus = talker?.takeIf { it in others } ?: others.maxByOrNull { it.value.ts }?.key
+        MiniMap.update(this, MiniMap.Snapshot(PttGeo.lastKnown(this), others, focus)) { PttWidget.refresh(this) }
     }
 
     private fun endTalk() {
