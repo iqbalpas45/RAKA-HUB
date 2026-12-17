@@ -22,10 +22,12 @@
 //   POST /family  body {"key":"..."}  -> {"code":"XXXX-XXXX-XXXX"}
 // WebSocket (wss://host/?code=KODE&name=NAMA):
 //   teks  {"t":"start"} / {"t":"end"}  minta / lepas giliran bicara
+//         {"t":"loc","lat":..,"lon":..,"acc":meter}  posisi pengirim (opsional, saat bicara)
 //   biner potongan suara (diteruskan hanya dari pemegang giliran)
 //   server -> {"t":"members","names":[..]}, {"t":"talk","name":..}, {"t":"idle"},
 //             {"t":"granted"}, {"t":"busy","name":..},
-//             {"t":"usage","used":byte,"limit":byte,"src":"render"|"est","reset":ms}
+//             {"t":"usage","used":byte,"limit":byte,"src":"render"|"est","reset":ms},
+//             {"t":"loc","name":..,"lat":..,"lon":..,"acc":..,"ts":ms}  posisi terakhir anggota lain
 //   tutup: 4004 kode tidak valid, 4003 kode dicabut, 4029 terlalu banyak percobaan
 
 const http = require("http");
@@ -239,6 +241,7 @@ wss.on("connection", (ws, req) => {
   members(room);
   if (room.floor) send(ws, { t: "talk", name: room.floor.pttName });
   if (BW_LIMIT > 0) send(ws, usageMsg());
+  for (const c of room.clients) if (c !== ws && c.loc) send(ws, { t: "loc", name: c.pttName, ...c.loc });
 
   ws.on("message", (data, isBinary) => {
     if (isBinary) {
@@ -257,6 +260,13 @@ wss.on("connection", (ws, req) => {
       broadcast(room, { t: "talk", name: ws.pttName }, ws);
     } else if (m.t === "end") {
       if (room.floor === ws) releaseFloor(room);
+    } else if (m.t === "loc") {
+      const lat = Number(m.lat), lon = Number(m.lon), acc = Math.round(Number(m.acc) || 0);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+      const now = Date.now();
+      if (ws.loc && now - ws.loc.ts < 2000) return; // paling sering tiap 2 detik
+      ws.loc = { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, acc: Math.min(Math.max(acc, 0), 100000), ts: now };
+      broadcast(room, { t: "loc", name: ws.pttName, ...ws.loc }, ws);
     }
   });
 
