@@ -339,6 +339,12 @@ class PttService : Service() {
                     if (wantTalk && talkLink === link) startRecording() else sendJson(link, "end")
                     link.flow.update { it.copy(waiting = false) }
                 }
+                "usage" -> {
+                    val u = PttPrefs.Usage(m.optLong("used"), m.optLong("limit"),
+                        m.optString("src") != "render", m.optLong("reset"))
+                    PttPrefs.setUsage(PttPrefs.get(this@PttService), u)
+                    main.post { PttWidget.refresh(this@PttService) }
+                }
                 "busy" -> {
                     if (talkLink === link) { wantTalk = false; talkLink = null }
                     beep(ToneGenerator.TONE_PROP_NACK)

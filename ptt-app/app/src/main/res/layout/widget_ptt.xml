@@ -118,4 +118,32 @@
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/widget_usage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="6dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widget_usage_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#BDBDBD"
+            android:textSize="10sp" />
+
+        <ImageView
+            android:id="@+id/widget_usage_bar"
+            android:layout_width="match_parent"
+            android:layout_height="5dp"
+            android:layout_marginTop="2dp"
+            android:contentDescription="Pemakaian bandwidth server bulan ini"
+            android:scaleType="fitXY" />
+    </LinearLayout>
 </LinearLayout>

@@ -17,6 +17,7 @@ object PttPrefs {
     const val KEY_ROOM_NAMES = "room_names" // nama room per kode (JSON), hanya disimpan di HP ini
     const val ROOM_NAME_MAX = 24
     const val KEY_SECOND = "second_room"  // room kedua untuk tombol B di widget
+    const val KEY_USAGE = "server_usage"  // pemakaian bandwidth server bulan ini (dari server), untuk widget
 
     const val SKIN_DOT = "dot"
     const val SKIN_DOODLE = "doodle"
@@ -66,6 +67,19 @@ object PttPrefs {
             "\nKode undangan: ${prettyCode(code)}\nKetuk: ${inviteLink(code, server, room)}"
 
     /** Room kedua (tombol B widget), "" bila tidak dipakai atau sama dengan room utama. */
+    /** Pemakaian bandwidth server bulan ini. [estimate] = hitungan server sendiri, bukan angka resmi Render. */
+    data class Usage(val used: Long, val limit: Long, val estimate: Boolean, val reset: Long)
+
+    fun usage(p: SharedPreferences): Usage? = try {
+        val j = org.json.JSONObject(p.getString(KEY_USAGE, null) ?: return null)
+        Usage(j.optLong("used"), j.optLong("limit"), j.optBoolean("est", true), j.optLong("reset"))
+    } catch (e: Exception) { null }
+
+    fun setUsage(p: SharedPreferences, u: Usage) {
+        val j = org.json.JSONObject().put("used", u.used).put("limit", u.limit).put("est", u.estimate).put("reset", u.reset)
+        p.edit().putString(KEY_USAGE, j.toString()).apply()
+    }
+
     fun second(p: SharedPreferences): String =
         normalizeCode(p.getString(KEY_SECOND, "").orEmpty()).takeIf { isCodeValid(it) && it != code(p) }.orEmpty()
 

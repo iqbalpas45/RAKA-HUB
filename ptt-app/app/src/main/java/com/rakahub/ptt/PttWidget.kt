@@ -9,10 +9,13 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
+import java.util.Calendar
+import java.util.Locale
 
 /**
  * Widget layar utama Raka PTT: dua tombol bicara (room A = room utama, room B = room kedua)
@@ -110,6 +113,23 @@ class PttWidget : AppWidgetProvider() {
             }
             rv.setViewVisibility(R.id.widget_cell_b, View.VISIBLE)
 
+            // Pemakaian bandwidth server (Render) bulan ini
+            val u = PttPrefs.usage(p)?.takeIf { it.limit > 0 && System.currentTimeMillis() < it.reset }
+            if (u == null) {
+                rv.setViewVisibility(R.id.widget_usage, View.GONE)
+            } else {
+                val frac = (u.used.toDouble() / u.limit).coerceIn(0.0, 1.0)
+                val (bar, text) = when {
+                    frac >= 0.9 -> 0xFFE24B4A.toInt() to 0xFFF09595.toInt()
+                    frac >= 0.7 -> 0xFFEF9F27.toInt() to 0xFFFAC775.toInt()
+                    else -> 0xFF97C459.toInt() to 0xFFBDBDBD.toInt()
+                }
+                rv.setTextViewText(R.id.widget_usage_text, usageText(u))
+                rv.setTextColor(R.id.widget_usage_text, text)
+                rv.setImageViewBitmap(R.id.widget_usage_bar, renderBar(ctx, frac, bar))
+                rv.setViewVisibility(R.id.widget_usage, View.VISIBLE)
+            }
+
             // Ikon jeda / lanjut: keduanya langsung dari widget
             if (a.running) {
                 rv.setTextViewText(R.id.widget_pause, "⏸")
@@ -143,6 +163,42 @@ class PttWidget : AppWidgetProvider() {
             s.running && !s.connected -> "menyambung…"
             !s.running -> "offline"
             else -> "${s.members.size} online"
+        }
+
+        private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+        private val ID = Locale.forLanguageTag("id-ID")
+
+        private fun fmtBytes(bytes: Long): String = when {
+            bytes >= 100_000_000L -> String.format(ID, "%.1f GB", bytes / 1e9)
+            bytes >= 1_000_000L -> String.format(ID, "%d MB", bytes / 1_000_000L)
+            else -> String.format(ID, "%d KB", bytes / 1_000L)
+        }
+
+        /** Mis. "Server 1,2 / 5 GB · reset 1 Jan" (≈ bila perkiraan server sendiri). */
+        private fun usageText(u: PttPrefs.Usage): String {
+            val cal = Calendar.getInstance().apply { timeInMillis = u.reset }
+            val limit = String.format(ID, "%.0f GB", u.limit / 1e9)
+            val approx = if (u.estimate) "≈" else ""
+            return "Server $approx${fmtBytes(u.used)} / $limit · reset ${cal.get(Calendar.DAY_OF_MONTH)} ${MONTHS[cal.get(Calendar.MONTH)]}"
+        }
+
+        /** Batang pemakaian: alur abu-abu dengan isi berwarna. */
+        private fun renderBar(ctx: Context, frac: Double, color: Int): Bitmap {
+            val dp = ctx.resources.displayMetrics.density
+            val w = (240 * dp).toInt().coerceIn(240, 800)
+            val h = (5 * dp).toInt().coerceAtLeast(6)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val r = h / 2f
+            paint.color = 0xFF5E5E5E.toInt()
+            c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, paint)
+            if (frac > 0) {
+                paint.color = color
+                val fw = (w * frac).toFloat().coerceAtLeast(h.toFloat())
+                c.drawRoundRect(RectF(0f, 0f, fw, h.toFloat()), r, r, paint)
+            }
+            return bmp
         }
 
         private fun canvas(ctx: Context): Pair<Bitmap, Float> {
