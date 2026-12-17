@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private var playIcon: View? = null
     private var pausedBanner: View? = null
     private var pausedLook: Boolean? = null
+    private var secondView: TextView? = null
     private var hintView: TextView? = null
     private var statusView: TextView? = null
     private var onlineView: TextView? = null
@@ -153,12 +154,25 @@ class MainActivity : ComponentActivity() {
                 PttService.state.collect { render(it) }
             }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                PttService.second.collect { renderSecond(it) }
+            }
+        }
         lifecycleScope.launch { Updater.autoCheck(this@MainActivity) }
         resumeFromWidget(intent)
     }
 
     /** Tombol "▶ Lanjut" di widget: buka layar room dan sambungkan lagi. */
     private fun resumeFromWidget(i: Intent?) {
+        if (i?.getBooleanExtra(PttWidget.EXTRA_PICK_SECOND, false) == true) {
+            i.removeExtra(PttWidget.EXTRA_PICK_SECOND)
+            if (PttPrefs.hasFamily(prefs) && PttPrefs.name(prefs).isNotEmpty()) {
+                if (screen != "talk") showTalk()
+                pickSecond()
+            }
+            return
+        }
         if (i?.getBooleanExtra(PttWidget.EXTRA_RESUME, false) != true) return
         i.removeExtra(PttWidget.EXTRA_RESUME)
         if (!PttPrefs.hasFamily(prefs) || PttPrefs.name(prefs).isEmpty()) return
@@ -292,7 +306,7 @@ class MainActivity : ComponentActivity() {
 
     private fun show(name: String, root: View) {
         screen = name
-        talkView = null; pauseIcon = null; playIcon = null; pausedBanner = null; pausedLook = null; hintView = null; statusView = null; onlineView = null; membersBox = null
+        talkView = null; pauseIcon = null; playIcon = null; pausedBanner = null; pausedLook = null; secondView = null; hintView = null; statusView = null; onlineView = null; membersBox = null
         setContentView(root)
     }
 
@@ -697,6 +711,16 @@ class MainActivity : ComponentActivity() {
         // Pindah room selalu terlihat: kode room sekarang + ketuk untuk pindah
         col.add(button("Kode ${PttPrefs.prettyCode(code)}  ·  Pindah ⇄",
             if (doodle) 0xFF5A5A5A.toInt() else card, false, 61) { pickRoom(exclude = code) }, topDp = 12)
+        // Room kedua untuk tombol B di widget (didengar bersamaan dengan room ini)
+        val sv = body("", if (doodle) 0xFF8F8F8F.toInt() else muted).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            setPadding(0, dpi(8), 0, dpi(4))
+            setOnClickListener { pickSecond() }
+        }
+        secondView = sv
+        col.add(sv, topDp = 2)
+        renderSecond(PttService.second.value)
 
         val mb = box()
         if (!doodle) mb.add(label("01  Anggota"))
@@ -792,6 +816,7 @@ class MainActivity : ComponentActivity() {
         val items = arrayOf(
             "Pindah room",
             "Ganti nama room",
+            "Room kedua di widget (tombol B)",
             "Keluar dari room",
             "Keluar & hapus room ini dari daftar"
         )
@@ -801,8 +826,9 @@ class MainActivity : ComponentActivity() {
                 when (which) {
                     0 -> pickRoom(exclude = code)
                     1 -> askRoomName(code) { showTalk() }
-                    2 -> leaveRoom(forget = false)
-                    3 -> leaveRoom(forget = true)
+                    2 -> pickSecond()
+                    3 -> leaveRoom(forget = false)
+                    4 -> leaveRoom(forget = true)
                 }
             }
             .setNegativeButton("Batal", null)
@@ -833,6 +859,50 @@ class MainActivity : ComponentActivity() {
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    /** Pilih room kedua untuk tombol B di widget: didengar bersamaan, bicara tanpa pindah room. */
+    private fun pickSecond() {
+        val cur = PttPrefs.code(prefs)
+        val chosen = PttPrefs.second(prefs)
+        val options = PttPrefs.rooms(prefs).filter { it != cur }
+        if (options.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Room kedua di widget")
+                .setMessage("Belum ada room lain yang tersimpan. Masuk dulu ke room lain sekali (lewat kode, QR, atau link undangan), lalu pilih di sini.")
+                .setPositiveButton("Oke", null)
+                .show()
+            return
+        }
+        val labels = options.map { (if (it == chosen) "✓ " else "") + "${PttPrefs.roomLabel(prefs, it)}  ·  ${PttPrefs.prettyCode(it)}" } +
+            listOf("Tidak pakai room kedua")
+        AlertDialog.Builder(this)
+            .setTitle("Tombol B di widget")
+            .setItems(labels.toTypedArray()) { _, which ->
+                PttPrefs.setSecond(prefs, if (which < options.size) options[which] else "")
+                PttService.refreshSecond()
+                PttWidget.refresh(this)
+                renderSecond(PttService.second.value)
+                toast(if (which < options.size) "Tombol B: ${PttPrefs.roomLabel(prefs, options[which])}" else "Room kedua dimatikan")
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun renderSecond(s: PttState) {
+        val v = secondView ?: return
+        val code = PttPrefs.second(prefs)
+        v.text = if (code.isEmpty()) "+ Tambah room kedua untuk widget (tombol B)" else {
+            val name = PttPrefs.roomLabel(prefs, code)
+            val st = when {
+                s.talker != null -> "${s.talker} bicara"
+                s.meTalking -> "Anda bicara"
+                s.connected -> "${s.members.size} online"
+                s.running -> "menyambung…"
+                else -> "offline"
+            }
+            "Tombol B: $name · $st  ⇄"
+        }
     }
 
     /** Putus dari room sekarang, tunggu layanan berhenti, lalu masuk ke room lain. */
