@@ -13,6 +13,10 @@
 //   CREATE_KEY  opsional. Jika diisi, membuat keluarga baru perlu kunci ini (agar orang lain tidak memakai server Anda).
 //   REVOKED     opsional. Daftar kode yang dicabut, dipisah koma.
 //   PORT        port (bawaan 8080; Render/Railway mengisinya sendiri)
+//   RENDER_API_KEY  opsional. API key Render agar widget menampilkan pemakaian bandwidth resmi bulan ini.
+//                   Tanpa ini server memakai perkiraan hitungannya sendiri (mulai dari 0 saat restart).
+//   BW_LIMIT_GB     opsional. Batas bandwidth bulanan yang ditampilkan (bawaan 5 di Render).
+//                   Di server sendiri (Synology dsb.) biarkan kosong: info pemakaian tidak dikirim.
 //
 // HTTP:
 //   POST /family  body {"key":"..."}  -> {"code":"XXXX-XXXX-XXXX"}
@@ -20,7 +24,8 @@
 //   teks  {"t":"start"} / {"t":"end"}  minta / lepas giliran bicara
 //   biner potongan suara (diteruskan hanya dari pemegang giliran)
 //   server -> {"t":"members","names":[..]}, {"t":"talk","name":..}, {"t":"idle"},
-//             {"t":"granted"}, {"t":"busy","name":..}
+//             {"t":"granted"}, {"t":"busy","name":..},
+//             {"t":"usage","used":byte,"limit":byte,"src":"render"|"est","reset":ms}
 //   tutup: 4004 kode tidak valid, 4003 kode dicabut, 4029 terlalu banyak percobaan
 
 const http = require("http");
@@ -35,6 +40,63 @@ const ID_LEN = 6;
 const MAC_LEN = 6;
 const MAX_TALK_MS = 60_000;
 const MAX_FRAME = 4096;
+
+// ---------- Pemakaian bandwidth (untuk widget) ----------
+// Render memberi kuota bandwidth keluar per bulan kalender. Widget menampilkan pemakaiannya.
+const RENDER_API_KEY = process.env.RENDER_API_KEY || "";
+const RENDER_SERVICE_ID = process.env.RENDER_SERVICE_ID || ""; // diisi otomatis oleh Render
+const BW_LIMIT = (Number(process.env.BW_LIMIT_GB) || (process.env.RENDER ? 5 : 0)) * 1e9;
+const OVERHEAD = 66; // perkiraan header TCP/IP + TLS + WebSocket per pesan
+
+function monthStart(d = new Date()) { return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }
+function nextMonthStart(d = new Date()) { return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); }
+
+let estMonth = monthStart();
+let estBytes = 0;
+let official = null; // { bytes, month }
+function count(n) {
+  const m = monthStart();
+  if (m !== estMonth) { estMonth = m; estBytes = 0; }
+  estBytes += n + OVERHEAD;
+}
+
+function usageMsg() {
+  const m = monthStart();
+  const off = official && official.month === m ? official.bytes : null;
+  return { t: "usage", used: Math.round(off ?? estBytes), limit: BW_LIMIT, src: off != null ? "render" : "est", reset: nextMonthStart() };
+}
+
+const UNIT = { b: 1, byte: 1, bytes: 1, kb: 1e3, mb: 1e6, gb: 1e9 };
+/** Menjumlah semua titik {value} pada jawaban API metrik Render (satuan dari field unit, bawaan MB). */
+function sumBandwidth(node, unit = "mb") {
+  if (Array.isArray(node)) return node.reduce((t, x) => t + sumBandwidth(x, unit), 0);
+  if (!node || typeof node !== "object") return 0;
+  const u = typeof node.unit === "string" ? node.unit.toLowerCase() : unit;
+  if (typeof node.value === "number" && ("timestamp" in node || "time" in node)) return node.value * (UNIT[u] || 1e6);
+  let t = 0;
+  for (const k of Object.keys(node)) if (k !== "labels" && typeof node[k] === "object") t += sumBandwidth(node[k], u);
+  return t;
+}
+
+async function fetchRenderUsage() {
+  if (!RENDER_API_KEY || !RENDER_SERVICE_ID || typeof fetch !== "function") return;
+  const start = monthStart();
+  const end = Date.now();
+  const formats = [[Math.floor(start / 1000), Math.floor(end / 1000)], [new Date(start).toISOString(), new Date(end).toISOString()]];
+  for (const [a, b] of formats) {
+    const url = "https://api.render.com/v1/metrics/bandwidth?resource=" + encodeURIComponent(RENDER_SERVICE_ID) +
+      "&startTime=" + encodeURIComponent(a) + "&endTime=" + encodeURIComponent(b);
+    try {
+      const r = await fetch(url, { headers: { authorization: "Bearer " + RENDER_API_KEY, accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) { console.warn("bandwidth Render: HTTP " + r.status); continue; }
+      const bytes = sumBandwidth(await r.json());
+      official = { bytes, month: start };
+      return;
+    } catch (e) {
+      console.warn("bandwidth Render gagal:", e.message);
+    }
+  }
+}
 
 if (SECRET.length < 16) {
   console.error("PTT_SECRET wajib diisi (minimal 16 karakter acak). Contoh membuat: openssl rand -hex 24");
@@ -138,11 +200,14 @@ function clean(s, max) {
   return String(s || "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, max);
 }
 function send(ws, obj) {
-  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
+  if (ws.readyState !== ws.OPEN) return;
+  const msg = JSON.stringify(obj);
+  count(msg.length);
+  ws.send(msg);
 }
 function broadcast(room, obj, except) {
   const msg = JSON.stringify(obj);
-  for (const c of room.clients) if (c !== except && c.readyState === c.OPEN) c.send(msg);
+  for (const c of room.clients) if (c !== except && c.readyState === c.OPEN) { count(msg.length); c.send(msg); }
 }
 function members(room) {
   broadcast(room, { t: "members", names: [...room.clients].map((c) => c.pttName) });
@@ -173,11 +238,12 @@ wss.on("connection", (ws, req) => {
   room.clients.add(ws);
   members(room);
   if (room.floor) send(ws, { t: "talk", name: room.floor.pttName });
+  if (BW_LIMIT > 0) send(ws, usageMsg());
 
   ws.on("message", (data, isBinary) => {
     if (isBinary) {
       if (room.floor !== ws) return;
-      for (const c of room.clients) if (c !== ws && c.readyState === c.OPEN) c.send(data, { binary: true });
+      for (const c of room.clients) if (c !== ws && c.readyState === c.OPEN) { count(data.length); c.send(data, { binary: true }); }
       return;
     }
     let m;
@@ -206,14 +272,27 @@ setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) { ws.terminate(); continue; }
     ws.isAlive = false;
+    count(2);
     ws.ping();
   }
 }, 50_000); // hemat baterai klien: jarang membangunkan radio HP
 
-module.exports = { newCode, verify, normalize };
+// Perbarui angka pemakaian tiap jam dan kirim ke semua HP yang tersambung (pesan kecil, ±100 byte).
+async function pushUsage() {
+  if (BW_LIMIT <= 0) return;
+  await fetchRenderUsage();
+  const msg = usageMsg();
+  for (const ws of wss.clients) send(ws, msg);
+}
+
+module.exports = { newCode, verify, normalize, sumBandwidth };
 
 if (require.main === module) {
   server.listen(PORT, () =>
     console.log(`Raka Hub PTT relay di port ${PORT}${CREATE_KEY ? " (buat keluarga perlu CREATE_KEY)" : ""}`)
   );
+  if (BW_LIMIT > 0) {
+    setTimeout(pushUsage, 10_000);
+    setInterval(pushUsage, 3_600_000);
+  }
 }
