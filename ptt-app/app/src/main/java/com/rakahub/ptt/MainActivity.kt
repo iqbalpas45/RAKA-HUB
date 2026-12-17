@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
     private var statusView: TextView? = null
     private var onlineView: TextView? = null
     private var membersBox: LinearLayout? = null
-    private var lastMembers: List<String> = emptyList()
+    private var lastMembers: List<String>? = null
     private var lastTalker: String? = null
     private var lastMeTalking = false
 
@@ -306,7 +306,13 @@ class MainActivity : ComponentActivity() {
 
     private fun show(name: String, root: View) {
         screen = name
-        talkView = null; pauseIcon = null; playIcon = null; pausedBanner = null; pausedLook = null; secondView = null; hintView = null; statusView = null; onlineView = null; membersBox = null
+        // Layar bicara baru saja mengisi referensi tampilannya sendiri: jangan dihapus.
+        if (name != "talk") {
+            talkView = null; pauseIcon = null; playIcon = null; pausedBanner = null; secondView = null
+            hintView = null; statusView = null; onlineView = null; membersBox = null
+        }
+        pausedLook = null
+        lastMembers = null // paksa daftar anggota digambar ulang di layar baru
         setContentView(root)
     }
 
