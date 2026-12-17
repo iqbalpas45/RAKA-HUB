@@ -17,6 +17,8 @@ object PttPrefs {
     const val KEY_ROOM_NAMES = "room_names" // nama room per kode (JSON), hanya disimpan di HP ini
     const val ROOM_NAME_MAX = 24
     const val KEY_SECOND = "second_room"  // room kedua untuk tombol B di widget
+    const val KEY_LOC_ROOMS = "loc_rooms"    // {kode: true/false} bagikan lokasi saat bicara
+    const val KEY_LOC_ASKED = "loc_asked"    // sudah pernah ditanya soal lokasi
     const val KEY_USAGE = "server_usage"  // pemakaian bandwidth server bulan ini (dari server), untuk widget
 
     const val SKIN_DOT = "dot"
@@ -81,6 +83,16 @@ object PttPrefs {
     fun setUsage(p: SharedPreferences, u: Usage) {
         val j = org.json.JSONObject().put("used", u.used).put("limit", u.limit).put("est", u.estimate).put("reset", u.reset)
         p.edit().putString(KEY_USAGE, j.toString()).apply()
+    }
+
+    /** Bagikan lokasi saat bicara di room ini? (bawaan: tidak, sampai pengguna menyalakan) */
+    fun shareLoc(p: SharedPreferences, code: String): Boolean = try {
+        org.json.JSONObject(p.getString(KEY_LOC_ROOMS, null) ?: "{}").optBoolean(code, false)
+    } catch (e: Exception) { false }
+
+    fun setShareLoc(p: SharedPreferences, code: String, on: Boolean) {
+        val j = try { org.json.JSONObject(p.getString(KEY_LOC_ROOMS, null) ?: "{}") } catch (e: Exception) { org.json.JSONObject() }
+        p.edit().putString(KEY_LOC_ROOMS, j.put(code, on).toString()).apply()
     }
 
     fun second(p: SharedPreferences): String =
