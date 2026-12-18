@@ -224,7 +224,7 @@ class PttService : Service() {
         }
         // Lokasi saat bicara (juga dari widget saat layar mati) perlu jenis layanan "location".
         // Bila Android menolaknya, ulangi tanpa lokasi agar PTT tetap jalan.
-        val withLoc = if (Build.VERSION.SDK_INT >= 29 && PttGeo.hasPermission(this))
+        val withLoc = if (PttPrefs.MAP_ON && Build.VERSION.SDK_INT >= 29 && PttGeo.hasPermission(this))
             type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else type
         return try {
             try {
@@ -373,7 +373,7 @@ class PttService : Service() {
                 "loc" -> {
                     val name = m.optString("name")
                     val lat = m.optDouble("lat"); val lon = m.optDouble("lon")
-                    if (name.isNotEmpty() && !lat.isNaN() && !lon.isNaN()) {
+                    if (PttPrefs.MAP_ON && name.isNotEmpty() && !lat.isNaN() && !lon.isNaN()) {
                         val l = PttGeo.Loc(lat, lon, m.optInt("acc"), m.optLong("ts", System.currentTimeMillis()))
                         link.flow.update { it.copy(locs = it.locs + (name to l)) }
                         main.post { redrawMap() }
@@ -494,6 +494,7 @@ class PttService : Service() {
 
     /** Gambar ulang minimap (widget, layar bicara, popup) dari posisi anggota kedua room. */
     private fun redrawMap() {
+        if (!PttPrefs.MAP_ON) return
         val a = _state.value
         val b = _second.value
         val others = b.locs + a.locs

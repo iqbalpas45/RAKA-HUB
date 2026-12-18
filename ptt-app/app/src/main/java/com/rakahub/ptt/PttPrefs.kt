@@ -6,6 +6,9 @@ import android.net.Uri
 
 /** Pengaturan Raka PTT. */
 object PttPrefs {
+    /** Fitur peta & lokasi. Sementara MATI sampai server relay siap; ubah ke true untuk menyalakan lagi. */
+    const val MAP_ON = false
+
     const val PREFS = "ptt"
     const val KEY_SERVER = "server_url"
     const val KEY_CODE = "family_code"
@@ -94,7 +97,7 @@ object PttPrefs {
     }
 
     /** Bagikan lokasi saat bicara di room ini? (bawaan: tidak, sampai pengguna menyalakan) */
-    fun shareLoc(p: SharedPreferences, code: String): Boolean = try {
+    fun shareLoc(p: SharedPreferences, code: String): Boolean = if (!MAP_ON) false else try {
         org.json.JSONObject(p.getString(KEY_LOC_ROOMS, null) ?: "{}").optBoolean(code, true) // bawaan: dibagikan (bila izin lokasi ada)
     } catch (e: Exception) { false }
 

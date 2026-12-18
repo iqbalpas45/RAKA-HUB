@@ -75,11 +75,11 @@ class PttWidget : AppWidgetProvider() {
             rv.setImageViewBitmap(R.id.widget_header, renderHeader(ctx, wDp))
 
             // Siapa yang bicara / terakhir mengirim lokasi
-            val others = b.locs + a.locs
+            val others = if (PttPrefs.MAP_ON) b.locs + a.locs else emptyMap()
             val talker = a.talker ?: b.talker
             val who = talker ?: others.maxByOrNull { it.value.ts }?.key
             val whoLoc = who?.let { others[it] }
-            val me = PttGeo.me.value
+            val me = if (PttPrefs.MAP_ON) PttGeo.me.value else null
 
             val (label, labelColor) = when {
                 paused -> "⏸ DIJEDA · ketuk ▶ untuk lanjut" to 0xFFFFD23F.toInt()
@@ -104,7 +104,7 @@ class PttWidget : AppWidgetProvider() {
             rv.setTextViewText(R.id.widget_talker, big)
             rv.setTextViewText(R.id.widget_dist, when {
                 whoLoc != null -> PttGeo.describe(me, whoLoc)
-                talker != null -> "lokasi tidak dibagikan"
+                talker != null && PttPrefs.MAP_ON -> "lokasi tidak dibagikan"
                 else -> ""
             })
 
@@ -120,7 +120,7 @@ class PttWidget : AppWidgetProvider() {
             val usageOn = PttPrefs.usage(p)?.let { it.limit > 0 && System.currentTimeMillis() < it.reset } == true
             val bodyH = hDp - 34 - (if (usageOn) 26 else 0) - 12
             val mapDp = minOf(bodyH, (wDp * 0.45f).toInt()).coerceAtLeast(0)
-            val showMap = mapDp >= 80
+            val showMap = PttPrefs.MAP_ON && mapDp >= 80
             val rightW = wDp - 16 - (if (showMap) mapDp + 8 else 0)
             val cellW = ((rightW - 8) / 2).coerceAtLeast(60)
             val btnH = (bodyH - 84 - 4 - 16).coerceIn(36, 200)

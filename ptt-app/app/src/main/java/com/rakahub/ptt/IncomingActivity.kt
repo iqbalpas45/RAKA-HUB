@@ -225,7 +225,7 @@ class IncomingActivity : ComponentActivity() {
 
     private fun renderLoc(s: PttState) {
         val l = talkerLoc(s)
-        if (l == null) { locView.visibility = View.GONE; mapView.visibility = View.GONE; return }
+        if (l == null || !PttPrefs.MAP_ON) { locView.visibility = View.GONE; mapView.visibility = View.GONE; return }
         val place = PttGeo.place(this, l) { renderLoc(roomFlow.value) }
         locView.text = "📍 " + (if (place != null) "$place\n" else "") + PttGeo.describe(PttGeo.me.value, l)
         locView.visibility = View.VISIBLE
