@@ -96,7 +96,7 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
             outer!!.color = 0xFF3A3A3A.toInt(); inner!!.color = 0xFF2A2A2A.toInt()
             outer.draw(canvas); inner.draw(canvas)
         } else {
-            ring1!!.color = 0xFF4A4644.toInt(); ring2!!.color = 0xFF4A4644.toInt()
+            ring1!!.color = 0xFF4A3A5A.toInt(); ring2!!.color = 0xFF4A3A5A.toInt()
             ring1.draw(canvas); ring2.draw(canvas)
         }
         val yellow = 0xFFFFD60A.toInt()
@@ -176,8 +176,8 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
         if (paused) { drawPaused(canvas); return }
         val w = width.toFloat(); val h = height.toFloat()
         val wait = held && !talking
-        if (talking) drawWaves(canvas, if (doodle) 0xFFFF9F1C.toInt() else 0xFFFF4D1F.toInt(), 900L)
-        else if (listening) drawWaves(canvas, if (doodle) 0xFF1EA7FF.toInt() else 0xFF2E6BE6.toInt(), 1600L)
+        if (talking) drawWaves(canvas, if (doodle) 0xFFFF9F1C.toInt() else 0xFFFF8A3D.toInt(), 900L)
+        else if (listening) drawWaves(canvas, if (doodle) 0xFF1EA7FF.toInt() else 0xFF3EF0E8.toInt(), 1600L)
         if (doodle) {
             val on = talking
             outer!!.color = when { on -> 0xFFFF9F1C.toInt(); wait -> 0xFFFFD60A.toInt(); listening -> 0xFF1EA7FF.toInt(); else -> 0xFF4A4A4A.toInt() }
@@ -190,15 +190,16 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
             Doodle.draw(canvas, word, (w - Doodle.width(word, size)) / 2f, h * 0.5f, size, if (on || wait) 0 else 3, null, paint)
         } else {
             val on = talking
-            ring1!!.color = when { on -> 0xFFFF4D1F.toInt(); wait -> 0xFFFFC233.toInt(); listening -> 0xFF2E6BE6.toInt(); else -> 0xFF4A4644.toInt() }
-            ring2!!.color = when { on -> 0xFFFF8A5C.toInt(); wait -> 0xFFFFE08A.toInt(); else -> 0xFF6B6562.toInt() }
+            // Tema neon tropis: pink (siap), oranye senja (bicara), kuning (tunggu), cyan (mendengar)
+            ring1!!.color = when { on -> 0xFFFF8A3D.toInt(); wait -> 0xFFFFD23F.toInt(); listening -> 0xFF3EF0E8.toInt(); else -> 0xFFFF3D8B.toInt() }
+            ring2!!.color = when { on -> 0xFFFFD23F.toInt(); wait -> 0xFFFFE9A0.toInt(); listening -> 0xFF9FF8F4.toInt(); else -> 0xFF8A4FC0.toInt() }
             ring1.draw(canvas); ring2.draw(canvas)
             paint.style = Paint.Style.FILL
-            paint.color = when { wait -> 0xFFFFC233.toInt(); listening && !on -> 0xFF2E6BE6.toInt(); else -> 0xFFFF4D1F.toInt() }
-            if (on) paint.setShadowLayer(28 * dp, 0f, 0f, 0x99FF4D1F.toInt()) else paint.clearShadowLayer()
+            paint.color = when { on -> 0xFFFF8A3D.toInt(); wait -> 0xFFFFD23F.toInt(); listening -> 0xFF3EF0E8.toInt(); else -> 0xFFFF3D8B.toInt() }
+            paint.setShadowLayer((if (on) 30 else 18) * dp, 0f, 0f, (paint.color and 0x00FFFFFF) or (if (on) 0xCC000000 else 0x88000000).toInt())
             canvas.drawCircle(w / 2f, h / 2f, w * 0.2f, paint)
             paint.clearShadowLayer()
-            micColor = 0xFF1B1B1B.toInt()
+            micColor = 0xFF1A0A2E.toInt()
             strokeMic(canvas)
         }
     }

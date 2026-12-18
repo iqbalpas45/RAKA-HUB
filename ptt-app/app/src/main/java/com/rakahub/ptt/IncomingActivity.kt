@@ -49,13 +49,13 @@ class IncomingActivity : ComponentActivity() {
     private var mapShown = -1
     private var collectJob: kotlinx.coroutines.Job? = null
     private val roomFlow get() = if (second) PttService.second else PttService.state
-    private var doodle = true
+    private var doodle = false
 
     private val dp get() = resources.displayMetrics.density
     private fun dpi(v: Int) = (v * dp).toInt()
 
     private val hand: Typeface by lazy {
-        try { Typeface.createFromAsset(assets, "fonts/GochiHand.ttf") } catch (e: Exception) { Typeface.DEFAULT_BOLD }
+        Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -69,13 +69,16 @@ class IncomingActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
-        doodle = PttPrefs.skin(PttPrefs.get(this)) == PttPrefs.SKIN_DOODLE
+        window.statusBarColor = 0xFF120624.toInt()
+        window.navigationBarColor = 0xFF140820.toInt()
         lastTalker = intent?.getStringExtra(EXTRA_TALKER)
         second = intent?.getBooleanExtra(EXTRA_SECOND, false) == true
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val root = FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF120624.toInt(), 0xFF35104F.toInt(), 0xFF7E1C68.toInt(), 0xFFB8336A.toInt(), 0xFF3A0F4D.toInt(), 0xFF140820.toInt()))
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -83,10 +86,18 @@ class IncomingActivity : ComponentActivity() {
         }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
 
-        col.addView(DoodleTextView(this).apply { text = "PANGGILAN PTT"; sizePx = 22 * dp; offset = 2 })
+        col.addView(TextView(this).apply {
+            text = "PANGGILAN PTT"
+            typeface = hand
+            setTextColor(0xFFFFE3F1.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            letterSpacing = 0.04f
+            gravity = Gravity.CENTER
+            setShadowLayer(12 * dp, 0f, 0f, 0xDDFF3D8B.toInt())
+        }, LinearLayout.LayoutParams(-1, -2))
         roomView = TextView(this).apply {
             typeface = hand
-            setTextColor(0xFFFF9F1C.toInt())
+            setTextColor(0xFFFF8A3D.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             gravity = Gravity.CENTER
             maxLines = 1
@@ -105,7 +116,7 @@ class IncomingActivity : ComponentActivity() {
 
         statusView = TextView(this).apply {
             typeface = hand
-            setTextColor(0xFF1EA7FF.toInt())
+            setTextColor(0xFF3EF0E8.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             gravity = Gravity.CENTER
         }
@@ -149,7 +160,7 @@ class IncomingActivity : ComponentActivity() {
         col.addView(holder, LinearLayout.LayoutParams(-1, dpi(250)))
         col.addView(TextView(this).apply {
             typeface = hand
-            setTextColor(0xFF8F8F8F.toInt())
+            setTextColor(0xFFC9A6D9.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
             text = "Tahan lingkaran untuk membalas"
@@ -157,9 +168,9 @@ class IncomingActivity : ComponentActivity() {
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        buttons.addView(pill("Tutup", 0xFFFF453A.toInt()) { finish() }, LinearLayout.LayoutParams(0, dpi(58), 1f))
+        buttons.addView(pill("Tutup", 0xFFFF3D8B.toInt()) { finish() }, LinearLayout.LayoutParams(0, dpi(58), 1f))
         buttons.addView(View(this), LinearLayout.LayoutParams(dpi(16), 1))
-        buttons.addView(pill("Buka aplikasi", 0xFF2ECC71.toInt()) {
+        buttons.addView(pill("Buka aplikasi", 0xFF3EF0E8.toInt()) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
         }, LinearLayout.LayoutParams(0, dpi(58), 1f))
@@ -208,11 +219,11 @@ class IncomingActivity : ComponentActivity() {
         talk.talking = s.meTalking
         talk.listening = s.talker != null
         val (msg, color) = when {
-            !s.connected -> "Menyambung ulang…" to 0xFF8F8F8F.toInt()
-            s.meTalking -> "Anda sedang bicara…" to 0xFFFF9F1C.toInt()
-            s.waiting -> "Menunggu giliran…" to 0xFFFFD60A.toInt()
-            s.talker != null -> "sedang bicara…" to 0xFF1EA7FF.toInt()
-            else -> "Selesai bicara. Giliran Anda?" to 0xFF2ECC71.toInt()
+            !s.connected -> "Menyambung ulang…" to 0xFFC9A6D9.toInt()
+            s.meTalking -> "Anda sedang bicara…" to 0xFFFF8A3D.toInt()
+            s.waiting -> "Menunggu giliran…" to 0xFFFFD23F.toInt()
+            s.talker != null -> "sedang bicara…" to 0xFF3EF0E8.toInt()
+            else -> "Selesai bicara. Giliran Anda?" to 0xFF3EF0E8.toInt()
         }
         statusView.text = msg
         statusView.setTextColor(color)
@@ -246,7 +257,9 @@ class IncomingActivity : ComponentActivity() {
         setTextColor(color)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         gravity = Gravity.CENTER
-        background = SketchDrawable("pill", color, null, 2f * dp, label.length + 60)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xCC22123A.toInt()); cornerRadius = 29f * dp; setStroke((2 * dp).toInt(), color)
+        }
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }
