@@ -44,6 +44,9 @@ class IncomingActivity : ComponentActivity() {
     private var lastTalker: String? = null
     private var second = false
     private lateinit var roomView: TextView
+    private lateinit var locView: TextView
+    private lateinit var mapView: android.widget.ImageView
+    private var mapShown = -1
     private var collectJob: kotlinx.coroutines.Job? = null
     private val roomFlow get() = if (second) PttService.second else PttService.state
     private var doodle = true
@@ -108,6 +111,23 @@ class IncomingActivity : ComponentActivity() {
         }
         col.addView(statusView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(4) })
 
+        // Posisi yang bicara (bila dibagikan): jarak/arah + minimap kecil, ketuk = buka peta
+        locView = TextView(this).apply {
+            setTextColor(0xFFFFE08A.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setOnClickListener { openMap() }
+        }
+        col.addView(locView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(6) })
+        mapView = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Peta posisi yang bicara"
+            visibility = View.GONE
+            setOnClickListener { openMap() }
+        }
+        col.addView(mapView, LinearLayout.LayoutParams(-1, dpi(130)).apply { topMargin = dpi(6) })
+
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         talk = TalkButtonView(this, doodle, dp)
         talk.setOnTouchListener { v, e ->
@@ -125,8 +145,8 @@ class IncomingActivity : ComponentActivity() {
             true
         }
         val holder = FrameLayout(this)
-        holder.addView(talk, FrameLayout.LayoutParams(dpi(280), dpi(280), Gravity.CENTER))
-        col.addView(holder, LinearLayout.LayoutParams(-1, dpi(290)))
+        holder.addView(talk, FrameLayout.LayoutParams(dpi(240), dpi(240), Gravity.CENTER))
+        col.addView(holder, LinearLayout.LayoutParams(-1, dpi(250)))
         col.addView(TextView(this).apply {
             typeface = hand
             setTextColor(0xFF8F8F8F.toInt())
@@ -160,6 +180,11 @@ class IncomingActivity : ComponentActivity() {
                 roomFlow.collect { render(it) }
             }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                MiniMap.version.collect { renderLoc(roomFlow.value) }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -191,8 +216,27 @@ class IncomingActivity : ComponentActivity() {
         }
         statusView.text = msg
         statusView.setTextColor(color)
+        renderLoc(s)
         handler.removeCallbacks(closeIdle)
         if (s.talker == null && !s.meTalking && !s.waiting && !talk.held) handler.postDelayed(closeIdle, IDLE_CLOSE_MS)
+    }
+
+    private fun talkerLoc(s: PttState): PttGeo.Loc? = lastTalker?.let { s.locs[it] }
+
+    private fun renderLoc(s: PttState) {
+        val l = talkerLoc(s)
+        if (l == null) { locView.visibility = View.GONE; mapView.visibility = View.GONE; return }
+        locView.text = "📍 " + PttGeo.describe(PttGeo.me.value, l)
+        locView.visibility = View.VISIBLE
+        val v = MiniMap.version.value
+        if (v != mapShown) MiniMap.load(this)?.let { mapView.setImageBitmap(it); mapShown = v }
+        mapView.visibility = if (mapShown >= 0) View.VISIBLE else View.GONE
+    }
+
+    private fun openMap() {
+        val name = lastTalker ?: return
+        val l = roomFlow.value.locs[name] ?: return
+        try { startActivity(PttGeo.mapIntent(name, l)) } catch (e: Exception) { }
     }
 
     private fun pill(label: String, color: Int, onClick: () -> Unit): View = TextView(this).apply {

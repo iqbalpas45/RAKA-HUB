@@ -1,121 +1,170 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Widget gaya Neon: pita senja + judul (gambar), minimap bundar, nama pembicara, tombol A/B miring, kuota server -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
-    android:orientation="vertical"
-    android:padding="8dp">
+    android:orientation="vertical">
 
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="44dp">
 
-        <TextView
-            android:id="@+id/widget_label"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:paddingStart="6dp"
-            android:text="Raka PTT"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
+        <ImageView
+            android:id="@+id/widget_header"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY" />
 
         <TextView
             android:id="@+id/widget_pause"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="36dp"
+            android:layout_height="28dp"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="10dp"
             android:background="@drawable/widget_btn"
             android:contentDescription="Jeda atau lanjutkan semua room"
             android:gravity="center"
             android:text="⏸"
-            android:textColor="#FFD60A"
-            android:textSize="14sp" />
-    </LinearLayout>
+            android:textColor="#3EF0E8"
+            android:textSize="13sp" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="horizontal">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp">
+
+        <ImageView
+            android:id="@+id/widget_map"
+            android:layout_width="112dp"
+            android:layout_height="112dp"
+            android:layout_marginEnd="10dp"
+            android:contentDescription="Peta posisi anggota"
+            android:scaleType="fitCenter" />
 
         <LinearLayout
-            android:id="@+id/widget_cell_a"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:gravity="center_horizontal"
             android:orientation="vertical">
 
-            <ImageView
-                android:id="@+id/widget_img"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:contentDescription="Bicara ke room A"
-                android:scaleType="fitCenter" />
-
             <TextView
-                android:id="@+id/widget_name_a"
+                android:id="@+id/widget_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:gravity="center"
                 android:maxLines="1"
-                android:textColor="#2ECC71"
-                android:textSize="13sp" />
+                android:text="SIAP"
+                android:textColor="#3EF0E8"
+                android:textSize="10sp" />
 
             <TextView
-                android:id="@+id/widget_sub_a"
+                android:id="@+id/widget_talker"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:gravity="center"
                 android:maxLines="1"
-                android:textColor="#BDBDBD"
+                android:text="Raka PTT"
+                android:textColor="#FF3D8B"
+                android:textSize="20sp"
+                android:textStyle="bold|italic" />
+
+            <TextView
+                android:id="@+id/widget_dist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFE08A"
                 android:textSize="11sp" />
-        </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/widget_cell_b"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
-
-            <ImageView
-                android:id="@+id/widget_img_b"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:contentDescription="Bicara ke room B"
-                android:scaleType="fitCenter" />
-
-            <TextView
-                android:id="@+id/widget_name_b"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="1"
-                android:textColor="#2ECC71"
-                android:textSize="13sp" />
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/widget_sub_b"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="1"
-                android:textColor="#BDBDBD"
-                android:textSize="11sp" />
+                <LinearLayout
+                    android:id="@+id/widget_cell_a"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/widget_img"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:contentDescription="Bicara ke room A"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/widget_name_a"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textColor="#FFC0DA"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/widget_sub_a"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textColor="#9A8DB5"
+                        android:textSize="9sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/widget_cell_b"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/widget_img_b"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:contentDescription="Bicara ke room B"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/widget_name_b"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textColor="#BFF5F2"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/widget_sub_b"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textColor="#9A8DB5"
+                        android:textSize="9sp" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
@@ -124,9 +173,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="6dp"
+        android:paddingStart="12dp"
         android:paddingTop="4dp"
-        android:paddingEnd="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp"
         android:visibility="gone">
 
         <TextView
@@ -135,7 +185,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#BDBDBD"
+            android:textColor="#BFF5F2"
             android:textSize="10sp" />
 
         <ImageView

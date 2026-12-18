@@ -9,7 +9,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -41,14 +43,18 @@ class PttWidget : AppWidgetProvider() {
         fun refresh(ctx: Context, ignored: PttState? = null) {
             val mgr = AppWidgetManager.getInstance(ctx) ?: return
             val ids = mgr.getAppWidgetIds(ComponentName(ctx, PttWidget::class.java))
-            if (ids.isEmpty()) return
-            mgr.updateAppWidget(ids, build(ctx))
+            for (id in ids) {
+                val o = try { mgr.getAppWidgetOptions(id) } catch (e: Exception) { null }
+                val wDp = o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)?.takeIf { it > 0 } ?: 300
+                val hDp = o?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)?.takeIf { it > 0 } ?: 200
+                try { mgr.updateAppWidget(id, build(ctx, wDp, hDp)) } catch (e: Exception) { }
+            }
         }
 
         private fun isPaused(ctx: Context, a: PttState) =
             !a.running && PttPrefs.get(ctx).getBoolean(PttPrefs.KEY_PAUSED, false)
 
-        private fun build(ctx: Context): RemoteViews {
+        private fun build(ctx: Context, wDp: Int, hDp: Int): RemoteViews {
             val p = PttPrefs.get(ctx)
             val a = PttService.state.value
             val b = PttService.second.value
@@ -63,29 +69,61 @@ class PttWidget : AppWidgetProvider() {
             val nameA = codeA?.let { PttPrefs.roomLabel(p, it) } ?: "Room A"
             val nameB = codeB?.let { PttPrefs.roomLabel(p, it) }
 
-            // Judul: siapa yang bicara di room mana, atau petunjuk singkat
-            val label = when {
-                paused -> "⏸ Dijeda · ketuk ▶ untuk lanjut"
-                a.meTalking -> "Anda bicara ke $nameA · ketuk = selesai"
-                b.meTalking -> "Anda bicara ke $nameB · ketuk = selesai"
-                a.talker != null -> "$nameA · ${a.talker} bicara"
-                b.talker != null -> "$nameB · ${b.talker} bicara"
-                a.running && !a.connected -> "Menyambung…"
-                !a.running -> "Offline · ketuk ▶ untuk sambung"
-                else -> "Ketuk room = bicara"
+            rv.setInt(R.id.widget_root, "setBackgroundResource", if (paused) R.drawable.widget_bg_paused else R.drawable.widget_bg)
+            rv.setImageViewBitmap(R.id.widget_header, renderHeader(ctx, wDp))
+
+            // Siapa yang bicara / terakhir mengirim lokasi
+            val others = b.locs + a.locs
+            val talker = a.talker ?: b.talker
+            val who = talker ?: others.maxByOrNull { it.value.ts }?.key
+            val whoLoc = who?.let { others[it] }
+            val me = PttGeo.me.value
+
+            val (label, labelColor) = when {
+                paused -> "⏸ DIJEDA · ketuk ▶ untuk lanjut" to 0xFFFFD23F.toInt()
+                a.meTalking -> "ANDA BICARA · $nameA · ketuk = selesai" to 0xFFFF3D8B.toInt()
+                b.meTalking -> "ANDA BICARA · $nameB · ketuk = selesai" to 0xFFFF3D8B.toInt()
+                a.talker != null -> "SEDANG BICARA · $nameA" to 0xFF3EF0E8.toInt()
+                b.talker != null -> "SEDANG BICARA · $nameB" to 0xFF3EF0E8.toInt()
+                a.running && !a.connected -> "MENYAMBUNG…" to 0xFFBFF5F2.toInt()
+                !a.running -> "OFFLINE · ketuk ▶ untuk sambung" to 0xFF9A8DB5.toInt()
+                whoLoc != null -> "POSISI TERAKHIR" to 0xFF3EF0E8.toInt()
+                else -> "SIAP · ketuk A / B = bicara" to 0xFF3EF0E8.toInt()
             }
             rv.setTextViewText(R.id.widget_label, label)
-            rv.setTextColor(R.id.widget_label, when {
-                paused -> 0xFFFFD60A.toInt()
-                a.talker != null || b.talker != null -> 0xFF1EA7FF.toInt()
-                else -> 0xFFFFFFFF.toInt()
+            rv.setTextColor(R.id.widget_label, labelColor)
+            val big = when {
+                a.meTalking || b.meTalking -> "ANDA"
+                who != null -> who.uppercase()
+                else -> nameA.uppercase()
+            }
+            rv.setTextViewText(R.id.widget_talker, big)
+            rv.setTextViewText(R.id.widget_dist, when {
+                whoLoc != null -> PttGeo.describe(me, whoLoc)
+                talker != null -> "lokasi tidak dibagikan"
+                else -> ""
             })
-            rv.setInt(R.id.widget_root, "setBackgroundResource", if (paused) R.drawable.widget_bg_paused else R.drawable.widget_bg)
+
+            // Minimap (disembunyikan bila widget terlalu pendek)
+            if (hDp < 160) {
+                rv.setViewVisibility(R.id.widget_map, View.GONE)
+            } else {
+                val map = MiniMap.load(ctx)
+                if (map == null) {
+                    MiniMap.update(ctx, MiniMap.Snapshot(me, others, who)) { refresh(ctx) }
+                    rv.setViewVisibility(R.id.widget_map, View.GONE)
+                } else {
+                    rv.setImageViewBitmap(R.id.widget_map, map)
+                    rv.setViewVisibility(R.id.widget_map, View.VISIBLE)
+                    rv.setOnClickPendingIntent(R.id.widget_map,
+                        if (who != null && whoLoc != null) PendingIntent.getActivity(ctx, 48, PttGeo.mapIntent(who, whoLoc), flags)
+                        else openMain)
+                }
+            }
 
             // Tombol A (room utama)
-            rv.setImageViewBitmap(R.id.widget_img, render(ctx, a, "A", 0xFFFF9F1C.toInt(), paused))
+            rv.setImageViewBitmap(R.id.widget_img, renderButton(ctx, a, "A", paused))
             rv.setTextViewText(R.id.widget_name_a, nameA)
-            rv.setTextColor(R.id.widget_name_a, nameColor(a, paused))
             rv.setTextViewText(R.id.widget_sub_a, sub(a, paused))
             rv.setOnClickPendingIntent(R.id.widget_cell_a,
                 if (a.connected) PendingIntent.getBroadcast(ctx, 42,
@@ -94,17 +132,15 @@ class PttWidget : AppWidgetProvider() {
 
             // Tombol B (room kedua) atau ajakan memilihnya
             if (nameB == null) {
-                rv.setImageViewBitmap(R.id.widget_img_b, renderAdd(ctx))
+                rv.setImageViewBitmap(R.id.widget_img_b, renderButton(ctx, null, "+", paused))
                 rv.setTextViewText(R.id.widget_name_b, "Room B")
-                rv.setTextColor(R.id.widget_name_b, 0xFF8F8F8F.toInt())
                 rv.setTextViewText(R.id.widget_sub_b, "ketuk untuk pilih")
                 rv.setOnClickPendingIntent(R.id.widget_cell_b, PendingIntent.getActivity(ctx, 47,
                     Intent(ctx, MainActivity::class.java).putExtra(EXTRA_PICK_SECOND, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags))
             } else {
-                rv.setImageViewBitmap(R.id.widget_img_b, render(ctx, b, "B", 0xFF1EA7FF.toInt(), paused))
+                rv.setImageViewBitmap(R.id.widget_img_b, renderButton(ctx, b, "B", paused))
                 rv.setTextViewText(R.id.widget_name_b, nameB)
-                rv.setTextColor(R.id.widget_name_b, nameColor(b, paused))
                 rv.setTextViewText(R.id.widget_sub_b, sub(b, paused))
                 rv.setOnClickPendingIntent(R.id.widget_cell_b,
                     if (b.connected) PendingIntent.getBroadcast(ctx, 46,
@@ -121,8 +157,8 @@ class PttWidget : AppWidgetProvider() {
                 val frac = (u.used.toDouble() / u.limit).coerceIn(0.0, 1.0)
                 val (bar, text) = when {
                     frac >= 0.9 -> 0xFFE24B4A.toInt() to 0xFFF09595.toInt()
-                    frac >= 0.7 -> 0xFFEF9F27.toInt() to 0xFFFAC775.toInt()
-                    else -> 0xFF97C459.toInt() to 0xFFBDBDBD.toInt()
+                    frac >= 0.7 -> 0xFFFF7A3D.toInt() to 0xFFFFC93C.toInt()
+                    else -> 0xFF3EF0E8.toInt() to 0xFFBFF5F2.toInt()
                 }
                 rv.setTextViewText(R.id.widget_usage_text, usageText(u))
                 rv.setTextColor(R.id.widget_usage_text, text)
@@ -133,13 +169,13 @@ class PttWidget : AppWidgetProvider() {
             // Ikon jeda / lanjut: keduanya langsung dari widget
             if (a.running) {
                 rv.setTextViewText(R.id.widget_pause, "⏸")
-                rv.setTextColor(R.id.widget_pause, 0xFFFFD60A.toInt())
+                rv.setTextColor(R.id.widget_pause, 0xFF3EF0E8.toInt())
                 rv.setInt(R.id.widget_pause, "setBackgroundResource", R.drawable.widget_btn)
                 rv.setOnClickPendingIntent(R.id.widget_pause,
                     PendingIntent.getBroadcast(ctx, 44, Intent(ctx, PttWidget::class.java).setAction(ACTION_PAUSE), flags))
             } else {
                 rv.setTextViewText(R.id.widget_pause, "▶")
-                rv.setTextColor(R.id.widget_pause, if (paused) 0xFF1A1600.toInt() else 0xFF2ECC71.toInt())
+                rv.setTextColor(R.id.widget_pause, if (paused) 0xFF120A22.toInt() else 0xFF3EF0E8.toInt())
                 rv.setInt(R.id.widget_pause, "setBackgroundResource", if (paused) R.drawable.widget_btn_paused else R.drawable.widget_btn)
                 rv.setOnClickPendingIntent(R.id.widget_pause, PendingIntent.getActivity(ctx, 45,
                     Intent(ctx, WidgetActionActivity::class.java)
@@ -148,11 +184,77 @@ class PttWidget : AppWidgetProvider() {
             return rv
         }
 
-        private fun nameColor(s: PttState, paused: Boolean): Int = when {
-            paused || !s.connected -> 0xFF8F8F8F.toInt()
-            s.talker != null -> 0xFF1EA7FF.toInt()
-            s.meTalking -> 0xFFFF9F1C.toInt()
-            else -> 0xFF2ECC71.toInt()
+        /** Langit senja bergaris + judul RAKA PTT. */
+        private fun renderHeader(ctx: Context, wDp: Int): Bitmap {
+            val dp = ctx.resources.displayMetrics.density
+            val w = (wDp * dp).toInt().coerceIn(300, 1400)
+            val h = (44 * dp).toInt().coerceAtLeast(60)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val k = h / 62f
+            p.color = 0xFF2B0F3F.toInt(); c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+            p.color = 0xFFFFC93C.toInt(); c.drawRect(0f, h - 42 * k, w.toFloat(), h - 34 * k, p)
+            p.color = 0xFFFF7A3D.toInt(); c.drawRect(0f, h - 34 * k, w.toFloat(), h - 22 * k, p)
+            p.color = 0xFFFF3D8B.toInt(); c.drawRect(0f, h - 22 * k, w.toFloat(), h.toFloat(), p)
+            val sunR = 58 * k
+            p.color = 0xE6FFE08A.toInt()
+            c.drawArc(RectF(w / 2f - sunR, h - sunR, w / 2f + sunR, h + sunR), 180f, 180f, true, p)
+            p.color = 0xFF120A22.toInt()
+            c.drawRect(0f, h - 3 * k, w.toFloat(), h.toFloat(), p)
+            c.drawRect(0f, h - 11 * k, w.toFloat(), h - 8 * k, p)
+            c.drawRect(0f, h - 17 * k, w.toFloat(), h - 15 * k, p)
+            p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            p.textSize = 24 * k
+            p.setShadowLayer(4 * k, 0f, 2 * k, 0xAA120A22.toInt())
+            val x = 14 * k
+            val y = 29 * k
+            p.color = 0xFFFFFFFF.toInt(); c.drawText("RAKA", x, y, p)
+            p.color = 0xFF3EF0E8.toInt(); c.drawText(" PTT", x + p.measureText("RAKA"), y, p)
+            return bmp
+        }
+
+        /** Tombol room berbentuk kotak miring neon; warna menurut keadaan room. */
+        private fun renderButton(ctx: Context, s: PttState?, letter: String, paused: Boolean): Bitmap {
+            val dp = ctx.resources.displayMetrics.density
+            val h = (40 * dp).toInt().coerceIn(60, 160)
+            val w = (h * 2.2f).toInt()
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val skew = h * 0.22f
+            val sw = h * 0.07f
+            val shape = Path().apply {
+                moveTo(skew + sw, sw); lineTo(w - sw, sw); lineTo(w - skew - sw, h - sw); lineTo(sw, h - sw); close()
+            }
+            val wait = s != null && s.waiting && !s.meTalking
+            // (isi, garis, huruf); isi 0 = hanya garis
+            val (fill, line, ink) = when {
+                s == null -> Triple(0, 0xFF5E4A7A.toInt(), 0xFF9A8DB5.toInt())
+                paused -> Triple(0xFFFFD23F.toInt(), 0xFFFFD23F.toInt(), 0xFF120A22.toInt())
+                !s.connected -> Triple(0, 0xFF5E4A7A.toInt(), 0xFF9A8DB5.toInt())
+                s.meTalking -> Triple(0xFFFF3D8B.toInt(), 0xFFFF3D8B.toInt(), 0xFF120A22.toInt())
+                wait -> Triple(0xFFFF7A3D.toInt(), 0xFFFF7A3D.toInt(), 0xFF120A22.toInt())
+                s.talker != null -> Triple(0xFF2B0F3F.toInt(), 0xFFFF3D8B.toInt(), 0xFFFF3D8B.toInt())
+                else -> Triple(0, 0xFF3EF0E8.toInt(), 0xFF3EF0E8.toInt())
+            }
+            if (fill != 0) { p.style = Paint.Style.FILL; p.color = fill; c.drawPath(shape, p) }
+            p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.strokeJoin = Paint.Join.ROUND; p.color = line
+            c.drawPath(shape, p)
+            p.style = Paint.Style.FILL; p.color = ink
+            p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            p.textSize = h * 0.62f; p.textAlign = Paint.Align.CENTER
+            val word = when {
+                s == null -> letter
+                paused -> "II"
+                s.meTalking -> "ON AIR"
+                wait -> "TUNGGU"
+                else -> letter
+            }
+            if (word.length > 2) p.textSize = h * 0.36f
+            val fm = p.fontMetrics
+            c.drawText(word, w / 2f, h / 2f - (fm.ascent + fm.descent) / 2f, p)
+            return bmp
         }
 
         private fun sub(s: PttState, paused: Boolean): String = when {
@@ -201,82 +303,13 @@ class PttWidget : AppWidgetProvider() {
             return bmp
         }
 
-        private fun canvas(ctx: Context): Pair<Bitmap, Float> {
-            val dp = ctx.resources.displayMetrics.density
-            val size = (120 * dp).toInt().coerceIn(180, 400)
-            return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888) to size / 300f
-        }
-
-        /** Gambar tombol bergaya coretan sesuai keadaan room. */
-        private fun render(ctx: Context, s: PttState, letter: String, letterColor: Int, paused: Boolean): Bitmap {
-            val (bmp, k) = canvas(ctx)
-            val size = bmp.width
-            val c = Canvas(bmp)
-            val wait = s.waiting && !s.meTalking
-            val outerColor = when {
-                paused -> 0xFF5A5A5A.toInt()
-                !s.connected -> 0xFF4A4A4A.toInt()
-                s.meTalking -> 0xFFFF9F1C.toInt()
-                wait -> 0xFFFFD60A.toInt()
-                s.talker != null -> 0xFF1EA7FF.toInt()
-                else -> 0xFF2ECC71.toInt()
-            }
-            val innerFill = when {
-                s.meTalking -> 0xFF3A2A00.toInt()
-                s.talker != null -> 0xFF0B2A40.toInt()
-                else -> 0xFF1E1E1E.toInt()
-            }
-            SketchDrawable("circle", outerColor, innerFill, 5f * k, if (letter == "A") 46 else 58).apply {
-                setBounds((8 * k).toInt(), (8 * k).toInt(), size - (8 * k).toInt(), size - (8 * k).toInt()); draw(c)
-            }
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-                strokeWidth = 7f * k
-            }
-            if (paused) {
-                // Dua garis jeda kuning
-                paint.color = 0xFFFFD60A.toInt(); paint.strokeWidth = 14f * k
-                c.drawLine(size * 0.42f, size * 0.30f, size * 0.42f, size * 0.52f, paint)
-                c.drawLine(size * 0.58f, size * 0.30f, size * 0.58f, size * 0.52f, paint)
-            } else {
-                paint.color = if (s.meTalking) 0xFFFFD60A.toInt() else 0xFFFF453A.toInt()
-                val ms = size * 0.26f
-                val mic = Sketch.path("mic", ms, ms, 7f * k, 48)
-                mic.offset((size - ms) / 2f, size * 0.17f)
-                c.drawPath(mic, paint)
-            }
-            val word = when {
-                paused -> "JEDA"
-                !s.connected -> "OFF"
-                s.meTalking -> "BICARA"
-                wait -> "TUNGGU"
-                s.talker != null -> "DENGAR"
-                else -> letter
-            }
-            val ts = size * (if (word.length > 4) 0.13f else if (word.length > 1) 0.16f else 0.22f)
-            val single = if (word == letter) letterColor else null
-            Doodle.draw(c, word, (size - Doodle.width(word, ts)) / 2f, size * 0.56f, ts, 1, single, Paint(Paint.ANTI_ALIAS_FLAG))
-            return bmp
-        }
-
-        /** Lingkaran abu-abu dengan tanda + untuk memilih room kedua. */
-        private fun renderAdd(ctx: Context): Bitmap {
-            val (bmp, k) = canvas(ctx)
-            val size = bmp.width
-            val c = Canvas(bmp)
-            SketchDrawable("circle", 0xFF4A4A4A.toInt(), 0xFF141414.toInt(), 4f * k, 61).apply {
-                setBounds((8 * k).toInt(), (8 * k).toInt(), size - (8 * k).toInt(), size - (8 * k).toInt()); draw(c)
-            }
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 10f * k; color = 0xFF8F8F8F.toInt()
-            }
-            c.drawLine(size * 0.5f, size * 0.36f, size * 0.5f, size * 0.64f, paint)
-            c.drawLine(size * 0.36f, size * 0.5f, size * 0.64f, size * 0.5f, paint)
-            return bmp
-        }
     }
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        refresh(ctx)
+    }
+
+    override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, newOptions: android.os.Bundle) {
         refresh(ctx)
     }
 
