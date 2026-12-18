@@ -935,6 +935,11 @@ class MainActivity : ComponentActivity() {
             "Ganti nama room",
             "Room kedua di widget (tombol B)",
             if (PttPrefs.shareLoc(prefs, code)) "Lokasi saat bicara: NYALA (ketuk = matikan)" else "Lokasi saat bicara: MATI (ketuk = nyalakan)",
+            "Bebas tangan di HP ini: " + when (PttPrefs.hands(prefs)) {
+                PttPrefs.HANDS_VOX -> "VOX (bicara saja)"
+                PttPrefs.HANDS_REPLY -> "balas otomatis"
+                else -> "MATI"
+            },
             "Keluar dari room",
             "Keluar & hapus room ini dari daftar"
         )
@@ -946,12 +951,67 @@ class MainActivity : ComponentActivity() {
                     1 -> askRoomName(code) { showTalk() }
                     2 -> pickSecond()
                     3 -> toggleShareLoc()
-                    4 -> leaveRoom(forget = false)
-                    5 -> leaveRoom(forget = true)
+                    4 -> pickHands()
+                    5 -> leaveRoom(forget = false)
+                    6 -> leaveRoom(forget = true)
                 }
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    // ---------- Bebas tangan (hanya berlaku di HP ini, atas izin pemilik HP) ----------
+
+    private fun pickHands() {
+        val cur = PttPrefs.hands(prefs)
+        val items = arrayOf(
+            "Mati (tekan tombol untuk bicara)",
+            "Balas otomatis: mikrofon siap ±12 detik setelah ada yang bicara",
+            "VOX: selalu siap, cukup bicara tanpa menekan apa pun"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Bebas tangan di HP ini")
+            .setSingleChoiceItems(items, cur) { d, which ->
+                d.dismiss()
+                if (which == PttPrefs.HANDS_OFF) setHands(PttPrefs.HANDS_OFF)
+                else confirmHands(which)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun confirmHands(mode: Int) {
+        val room = PttPrefs.roomLabel(prefs, PttPrefs.code(prefs))
+        val what = if (mode == PttPrefs.HANDS_VOX)
+            "mikrofon HP ini terus mendengarkan dan otomatis mengirim suara ke room \"$room\" setiap ada orang bicara di dekatnya"
+        else
+            "setelah ada yang bicara di room \"$room\", mikrofon HP ini terbuka ±12 detik dan otomatis mengirim balasan bila ada suara"
+        AlertDialog.Builder(this)
+            .setTitle("Izinkan bebas tangan?")
+            .setMessage("Dengan fitur ini, $what.\n\nSetiap kali suara terkirim ada bunyi bip dan tanda ON AIR di widget, " +
+                "dan notifikasi menampilkan \"🎙\" selama fitur aktif. Hanya bisa dinyalakan/dimatikan dari HP ini.")
+            .setPositiveButton("Izinkan") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Kepekaan suara")
+                    .setItems(arrayOf("Rendah (tempat ramai)", "Sedang", "Tinggi (suara pelan, mis. anak kecil)")) { _, sens ->
+                        prefs.edit().putInt(PttPrefs.KEY_VOX_SENS, sens).apply()
+                        setHands(mode)
+                    }
+                    .show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun setHands(mode: Int) {
+        prefs.edit().putInt(PttPrefs.KEY_HANDS, mode).apply()
+        PttService.refreshHands()
+        PttWidget.refresh(this)
+        toast(when (mode) {
+            PttPrefs.HANDS_VOX -> "Bebas tangan (VOX) aktif di HP ini"
+            PttPrefs.HANDS_REPLY -> "Balas otomatis aktif di HP ini"
+            else -> "Bebas tangan dimatikan"
+        })
     }
 
     /** Keluar ke layar awal. Room tetap ada di daftar tersimpan kecuali forget = true. */
