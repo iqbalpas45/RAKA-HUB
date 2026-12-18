@@ -77,6 +77,9 @@ class PttService : Service() {
         /** Room kedua (tombol B di widget). running = false bila tidak dipakai. */
         val second: StateFlow<PttState> = _second.asStateFlow()
 
+        private const val REPLY_WINDOW_MS = 12_000L
+        private const val VOX_HANG_MS = 1_500L   // diam 1,5 detik = selesai bicara
+        private const val VOX_MAX_MS = 45_000L
         @Volatile private var instance: PttService? = null
 
         fun connect(ctx: Context) {
@@ -99,6 +102,9 @@ class PttService : Service() {
 
         /** Room kedua diganti di pengaturan: sambungkan/putuskan tanpa mengganggu room utama. */
         fun refreshSecond() { instance?.let { s -> s.main.post { s.syncSecond() } } }
+
+        /** Pengaturan bebas tangan berubah: nyalakan/matikan pendengar suara. */
+        fun refreshHands() { instance?.let { s -> s.main.post { s.updateVox(); s.notifyStatus(s.idleStatus()) } } }
     }
 
     /** Satu sambungan WebSocket ke satu room. */
@@ -268,7 +274,12 @@ class PttService : Service() {
     /** Teks notifikasi saat tenang: status room utama (+ room kedua bila ada). */
     private fun idleStatus(): String {
         val a = _state.value
-        val base = getString(if (a.connected) R.string.ptt_connected else R.string.ptt_no_signal)
+        val hands = when (PttPrefs.hands(PttPrefs.get(this))) {
+            PttPrefs.HANDS_VOX -> " · 🎙 bebas tangan"
+            PttPrefs.HANDS_REPLY -> " · 🎙 balas otomatis"
+            else -> ""
+        }
+        val base = getString(if (a.connected) R.string.ptt_connected else R.string.ptt_no_signal) + hands
         val b = secondary ?: return base
         return "$base · ${b.label}: " + if (_second.value.connected) "aktif" else "menyambung"
     }
@@ -286,7 +297,7 @@ class PttService : Service() {
             val wl = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RakaPTT:ptt")
                 .apply { setReferenceCounted(false) }.also { wakeLock = it }
             wl.acquire(10 * 60_000L) // batas aman 10 menit
-        } else if (!recording && !receiving) {
+        } else if (!recording && !receiving && !voxRunning) {
             wakeLock?.let { if (it.isHeld) it.release() }
         }
     }
@@ -322,6 +333,7 @@ class PttService : Service() {
             link.retryDelayMs = 2000L
             link.flow.update { it.copy(connected = true, message = null) }
             notifyStatus(idleStatus())
+            if (link.isPrimary) main.post { updateVox() }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -342,7 +354,15 @@ class PttService : Service() {
                     notifyStatus(getString(R.string.ptt_someone_talking, who))
                 }
                 "idle" -> {
-                    if (link.flow.value.talker != null) beep(ToneGenerator.TONE_PROP_ACK)
+                    val someone = link.flow.value.talker != null
+                    if (someone && link.isPrimary &&
+                        PttPrefs.hands(PttPrefs.get(this@PttService)) == PttPrefs.HANDS_REPLY) {
+                        // Balas otomatis: mikrofon siap ±12 detik setelah orang lain selesai bicara
+                        replyUntil = System.currentTimeMillis() + REPLY_WINDOW_MS
+                        main.post { updateVox() }
+                        main.postDelayed({ updateVox() }, REPLY_WINDOW_MS + 200)
+                    }
+                    if (someone) beep(ToneGenerator.TONE_PROP_ACK)
                     link.flow.update { it.copy(talker = null) }
                     notifyStatus(idleStatus())
                 }
@@ -366,7 +386,7 @@ class PttService : Service() {
                     main.post { PttWidget.refresh(this@PttService) }
                 }
                 "busy" -> {
-                    if (talkLink === link) { wantTalk = false; talkLink = null }
+                    if (talkLink === link) { wantTalk = false; talkLink = null; voxDriven = false }
                     beep(ToneGenerator.TONE_PROP_NACK)
                     link.flow.update {
                         it.copy(waiting = false, message = getString(R.string.ptt_busy, m.optString("name")))
@@ -397,8 +417,9 @@ class PttService : Service() {
     private fun onDropped(link: Link, socket: WebSocket, code: Int, reason: String) {
         if (socket !== link.ws) return
         link.ws = null
-        if (talkLink === link) stopRecording(sendEnd = false)
+        if (talkLink === link) { wantTalk = false; stopRecording(sendEnd = false) }
         link.flow.update { it.copy(connected = false, talker = null, members = emptyList(), waiting = false) }
+        if (link.isPrimary) main.post { updateVox() }
         if (userStopped || link.closed) return
         if (code in 4000..4999) {
             // Ditolak server (kode undangan tidak valid/dicabut/terlalu banyak percobaan): jangan coba lagi
@@ -426,7 +447,9 @@ class PttService : Service() {
     private fun shutdown() {
         userStopped = true
         main.removeCallbacksAndMessages(null)
+        wantTalk = false
         stopRecording(sendEnd = true)
+        stopVox()
         links().forEach { closeLink(it) }
         val prevPrimary = _state.value
         primary = null
@@ -497,6 +520,10 @@ class PttService : Service() {
         beep(ToneGenerator.TONE_PROP_BEEP)
         link.flow.update { it.copy(meTalking = true) }
         notifyStatus(getString(R.string.ptt_you_talking))
+        // Dibuka oleh suara (VOX): pendengar VOX yang mengirim suaranya, mikrofon tidak dibuka dua kali
+        if (voxDriven && voxRunning) return
+        voxDriven = false
+        if (voxRunning) stopVox() // bicara manual: lepas mikrofon dari pendengar VOX dulu
         recordThread = Thread({
             val minBuf = AudioRecord.getMinBufferSize(
                 ImaAdpcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
@@ -555,6 +582,154 @@ class PttService : Service() {
         audioAwake(false)
         audioSignal.release() // suara yang tertampung selama bicara boleh diputar
         if (was) notifyStatus(idleStatus())
+        if (!wantTalk) {
+            if (voxDriven) replyUntil = 0L // balas otomatis: satu balasan per giliran
+            voxDriven = false
+            main.post { updateVox() }
+        }
+    }
+
+    // ---------- Bebas tangan: VOX & balas otomatis (hanya bila diizinkan di HP ini) ----------
+
+    @Volatile private var voxRunning = false
+    @Volatile private var voxDriven = false      // giliran bicara ini dibuka oleh suara
+    @Volatile private var replyUntil = 0L        // batas jendela balas otomatis
+    @Volatile private var voxQuietUntil = 0L     // jeda setelah suara masuk (agar gema speaker tidak memicu)
+    private var voxThread: Thread? = null
+
+    private fun voxWanted(): Boolean {
+        if (voxDriven) return true
+        val p = primary ?: return false
+        if (userStopped || !p.flow.value.connected) return false
+        if (wantTalk) return false
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED) return false
+        return when (PttPrefs.hands(PttPrefs.get(this))) {
+            PttPrefs.HANDS_VOX -> true
+            PttPrefs.HANDS_REPLY -> System.currentTimeMillis() < replyUntil
+            else -> false
+        }
+    }
+
+    /** Dipanggil di thread utama: sesuaikan pendengar VOX dengan pengaturan & keadaan. */
+    fun updateVox() {
+        val want = voxWanted()
+        if (want && !voxRunning) startVox() else if (!want && voxRunning) stopVox()
+    }
+
+    private fun startVox() {
+        voxRunning = true
+        audioAwake(true)
+        val thr = when (PttPrefs.voxSens(PttPrefs.get(this))) { 0 -> 2200.0; 2 -> 550.0; else -> 1100.0 }
+        voxThread = Thread({ voxLoop(thr) }, "ptt-vox").also { it.start() }
+    }
+
+    private fun stopVox() {
+        if (!voxRunning && voxThread == null) return
+        voxRunning = false
+        val t = voxThread
+        voxThread = null
+        if (t != null && t !== Thread.currentThread()) t.join(500)
+        audioAwake(false)
+    }
+
+    /** Suara cukup keras terdeteksi: minta giliran bicara ke room utama. */
+    private fun voxTrigger() {
+        if (!voxRunning || wantTalk) return
+        val link = primary ?: return
+        val st = link.flow.value
+        if (!st.connected || st.talker != null) return
+        voxDriven = true
+        requestTalk(link)
+        if (!wantTalk) { voxDriven = false; return }
+        // Bila server tidak menjawab, batalkan
+        main.postDelayed({ if (voxDriven && !recording) { voxDriven = false; endTalk(); updateVox() } }, 3000)
+    }
+
+    /** Hening cukup lama (atau terlalu lama bicara): lepas giliran. */
+    private fun voxRelease() {
+        if (voxDriven && wantTalk) endTalk()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun voxLoop(threshold: Double) {
+        val minBuf = AudioRecord.getMinBufferSize(
+            ImaAdpcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                ImaAdpcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuf, ImaAdpcm.FRAME_SAMPLES * 2 * 4)
+            )
+        } catch (e: Exception) { null }
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec?.release()
+            voxRunning = false
+            main.post { audioAwake(false) }
+            return
+        }
+        val frameMs = 1000L * ImaAdpcm.FRAME_SAMPLES / ImaAdpcm.SAMPLE_RATE
+        val preMax = (400 / frameMs).toInt().coerceAtLeast(2)   // ±0,4 detik suara sebelum terpicu ikut dikirim
+        val pre = ArrayDeque<ShortArray>()
+        var loud = 0
+        var enc: ImaAdpcm.Encoder? = null
+        var started = 0L
+        var lastVoice = 0L
+        var ending = false
+        var lastWake = System.currentTimeMillis()
+        rec.startRecording()
+        try {
+            while (voxRunning) {
+                val frame = ShortArray(ImaAdpcm.FRAME_SAMPLES)
+                var got = 0
+                while (got < frame.size && voxRunning) {
+                    val n = rec.read(frame, got, frame.size - got)
+                    if (n <= 0) break
+                    got += n
+                }
+                if (got < frame.size) break
+                val now = System.currentTimeMillis()
+                if (now - lastWake > 300_000L) { lastWake = now; main.post { audioAwake(true) } }
+                var sum = 0.0
+                for (v in frame) sum += v.toDouble() * v
+                val voice = Math.sqrt(sum / frame.size) > threshold
+
+                if (voxDriven && recording) {
+                    // Sedang mengirim: suara + 0,4 detik sebelumnya
+                    val link = talkLink
+                    val e = enc ?: ImaAdpcm.Encoder().also { ne ->
+                        enc = ne; started = now; lastVoice = now; ending = false
+                        while (pre.isNotEmpty()) link?.ws?.send(ne.encode(pre.removeFirst()).toByteString())
+                    }
+                    if (!ending) {
+                        link?.ws?.send(e.encode(frame).toByteString())
+                        if (voice) lastVoice = now
+                        if (now - lastVoice > VOX_HANG_MS || now - started > VOX_MAX_MS) {
+                            ending = true
+                            main.post { voxRelease() }
+                        }
+                    }
+                    continue
+                }
+                enc = null
+                pre.addLast(frame)
+                while (pre.size > preMax) pre.removeFirst()
+                if (voxDriven) continue // menunggu izin bicara dari server
+                val st = primary?.flow?.value
+                val canTrigger = !wantTalk && !receiving && now > voxQuietUntil &&
+                    st != null && st.connected && st.talker == null && !st.waiting
+                loud = if (voice && canTrigger) loud + 1 else 0
+                if (loud >= 2) {
+                    loud = 0
+                    voxQuietUntil = now + 1000
+                    main.post { voxTrigger() }
+                }
+            }
+        } finally {
+            try { rec.stop() } catch (e: Exception) { }
+            rec.release()
+        }
     }
 
     // ---------- Putar suara masuk ----------
@@ -602,6 +777,7 @@ class PttService : Service() {
                 idle = true
                 track.pause(); track.flush()
                 receiving = false
+                voxQuietUntil = System.currentTimeMillis() + 700
                 audioAwake(false)
             }
             try {

@@ -89,6 +89,8 @@ class PttWidget : AppWidgetProvider() {
                 b.talker != null -> "SEDANG BICARA · $nameB" to 0xFF3EF0E8.toInt()
                 a.running && !a.connected -> "MENYAMBUNG…" to 0xFFBFF5F2.toInt()
                 !a.running -> "OFFLINE · ketuk ▶ untuk sambung" to 0xFF9A8DB5.toInt()
+                PttPrefs.hands(p) == PttPrefs.HANDS_VOX -> "🎙 BEBAS TANGAN · $nameA · bicara saja" to 0xFFFFD23F.toInt()
+                PttPrefs.hands(p) == PttPrefs.HANDS_REPLY -> "🎙 BALAS OTOMATIS · $nameA" to 0xFFFFD23F.toInt()
                 whoLoc != null -> "POSISI TERAKHIR" to 0xFF3EF0E8.toInt()
                 else -> "SIAP · ketuk A / B = bicara" to 0xFF3EF0E8.toInt()
             }

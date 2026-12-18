@@ -19,6 +19,11 @@ object PttPrefs {
     const val KEY_SECOND = "second_room"  // room kedua untuk tombol B di widget
     const val KEY_LOC_ROOMS = "loc_rooms"    // {kode: true/false} bagikan lokasi saat bicara
     const val KEY_LOC_ASKED = "loc_asked2"    // sudah pernah ditanya soal lokasi
+    const val KEY_HANDS = "hands_mode"    // bebas tangan di HP ini: 0 mati, 1 balas otomatis, 2 VOX
+    const val KEY_VOX_SENS = "vox_sens"   // kepekaan suara: 0 rendah, 1 sedang, 2 tinggi
+    const val HANDS_OFF = 0
+    const val HANDS_REPLY = 1
+    const val HANDS_VOX = 2
     const val KEY_USAGE = "server_usage"  // pemakaian bandwidth server bulan ini (dari server), untuk widget
 
     const val SKIN_DOT = "dot"
@@ -33,6 +38,9 @@ object PttPrefs {
     /** Huruf yang dipakai kode undangan (sama dengan server: tanpa 0/O dan 1/I/L). */
     private const val ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
     const val CODE_LEN = 12
+
+    fun hands(p: SharedPreferences): Int = p.getInt(KEY_HANDS, HANDS_OFF).coerceIn(0, 2)
+    fun voxSens(p: SharedPreferences): Int = p.getInt(KEY_VOX_SENS, 1).coerceIn(0, 2)
 
     fun get(ctx: Context): SharedPreferences = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
