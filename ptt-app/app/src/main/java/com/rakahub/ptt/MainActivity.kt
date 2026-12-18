@@ -772,8 +772,10 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { openFocusMap() }
         }
         mapBox.add(mi, topDp = 6)
-        mapView = mv; mapInfo = mi
-        col.add(mapBox, topDp = 12)
+        if (PttPrefs.MAP_ON) {
+            mapView = mv; mapInfo = mi
+            col.add(mapBox, topDp = 12)
+        }
 
         val sb = box()
         if (!doodle) sb.add(label("02  Kanal"))
@@ -879,6 +881,7 @@ class MainActivity : ComponentActivity() {
 
     /** Sekali saja: tawarkan berbagi lokasi saat bicara. */
     private fun maybeAskShareLoc() {
+        if (!PttPrefs.MAP_ON) return
         // Izin sudah ada: lokasi otomatis ikut terkirim saat bicara (bisa dimatikan per room di menu)
         if (PttGeo.hasPermission(this)) return
         if (prefs.getBoolean(PttPrefs.KEY_LOC_ASKED, false)) return
@@ -934,7 +937,8 @@ class MainActivity : ComponentActivity() {
             "Pindah room",
             "Ganti nama room",
             "Room kedua di widget (tombol B)",
-            if (PttPrefs.shareLoc(prefs, code)) "Lokasi saat bicara: NYALA (ketuk = matikan)" else "Lokasi saat bicara: MATI (ketuk = nyalakan)",
+            if (!PttPrefs.MAP_ON) "Lokasi & peta: nonaktif sementara"
+            else if (PttPrefs.shareLoc(prefs, code)) "Lokasi saat bicara: NYALA (ketuk = matikan)" else "Lokasi saat bicara: MATI (ketuk = nyalakan)",
             "Bebas tangan di HP ini: " + when (PttPrefs.hands(prefs)) {
                 PttPrefs.HANDS_VOX -> "VOX (bicara saja)"
                 PttPrefs.HANDS_REPLY -> "balas otomatis"
@@ -950,7 +954,7 @@ class MainActivity : ComponentActivity() {
                     0 -> pickRoom(exclude = code)
                     1 -> askRoomName(code) { showTalk() }
                     2 -> pickSecond()
-                    3 -> toggleShareLoc()
+                    3 -> if (PttPrefs.MAP_ON) toggleShareLoc() else toast("Peta & lokasi dinonaktifkan sementara")
                     4 -> pickHands()
                     5 -> leaveRoom(forget = false)
                     6 -> leaveRoom(forget = true)
