@@ -18,7 +18,7 @@ object PttPrefs {
     const val ROOM_NAME_MAX = 24
     const val KEY_SECOND = "second_room"  // room kedua untuk tombol B di widget
     const val KEY_LOC_ROOMS = "loc_rooms"    // {kode: true/false} bagikan lokasi saat bicara
-    const val KEY_LOC_ASKED = "loc_asked"    // sudah pernah ditanya soal lokasi
+    const val KEY_LOC_ASKED = "loc_asked2"    // sudah pernah ditanya soal lokasi
     const val KEY_USAGE = "server_usage"  // pemakaian bandwidth server bulan ini (dari server), untuk widget
 
     const val SKIN_DOT = "dot"
@@ -87,7 +87,7 @@ object PttPrefs {
 
     /** Bagikan lokasi saat bicara di room ini? (bawaan: tidak, sampai pengguna menyalakan) */
     fun shareLoc(p: SharedPreferences, code: String): Boolean = try {
-        org.json.JSONObject(p.getString(KEY_LOC_ROOMS, null) ?: "{}").optBoolean(code, false)
+        org.json.JSONObject(p.getString(KEY_LOC_ROOMS, null) ?: "{}").optBoolean(code, true) // bawaan: dibagikan (bila izin lokasi ada)
     } catch (e: Exception) { false }
 
     fun setShareLoc(p: SharedPreferences, code: String, on: Boolean) {

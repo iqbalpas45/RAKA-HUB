@@ -879,6 +879,8 @@ class MainActivity : ComponentActivity() {
 
     /** Sekali saja: tawarkan berbagi lokasi saat bicara. */
     private fun maybeAskShareLoc() {
+        // Izin sudah ada: lokasi otomatis ikut terkirim saat bicara (bisa dimatikan per room di menu)
+        if (PttGeo.hasPermission(this)) return
         if (prefs.getBoolean(PttPrefs.KEY_LOC_ASKED, false)) return
         prefs.edit().putBoolean(PttPrefs.KEY_LOC_ASKED, true).apply()
         AlertDialog.Builder(this)
@@ -886,7 +888,7 @@ class MainActivity : ComponentActivity() {
             .setMessage("Saat Anda menekan tombol bicara, posisi Anda ikut terkirim ke anggota room ini dan muncul di peta mereka. " +
                 "Posisi hanya diambil saat Anda menekan tombol bicara, dibulatkan ±100 m (cukup untuk tahu desanya). Tidak dilacak terus-menerus. Bisa dimatikan kapan saja lewat menu room.")
             .setPositiveButton("Bagikan") { _, _ -> enableShareLoc() }
-            .setNegativeButton("Nanti") { _, _ -> }
+            .setNegativeButton("Nanti") { _, _ -> PttPrefs.setShareLoc(prefs, PttPrefs.code(prefs), false) }
             .show()
     }
 
