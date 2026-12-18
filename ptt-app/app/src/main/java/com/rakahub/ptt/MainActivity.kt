@@ -142,7 +142,6 @@ class MainActivity : ComponentActivity() {
             toast("Lokasi dibagikan saat Anda bicara di room ini")
             // Sambung ulang agar layanan juga boleh memakai lokasi saat bicara dari widget
             if (PttService.state.value.running) PttService.connect(this)
-            PttGeo.lastKnown(this)
         } else toast("Izin lokasi ditolak: lokasi tidak dibagikan")
         renderMap()
     }
@@ -873,7 +872,6 @@ class MainActivity : ComponentActivity() {
         if (PttGeo.hasPermission(this)) {
             PttPrefs.setShareLoc(prefs, PttPrefs.code(prefs), true)
             toast("Lokasi dibagikan saat Anda bicara di room ini")
-            PttGeo.lastKnown(this)
         } else {
             askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
@@ -886,7 +884,7 @@ class MainActivity : ComponentActivity() {
         AlertDialog.Builder(this)
             .setTitle("Bagikan lokasi saat bicara?")
             .setMessage("Saat Anda menekan tombol bicara, posisi Anda ikut terkirim ke anggota room ini dan muncul di peta mereka. " +
-                "GPS hanya menyala sebentar saat bicara. Bisa dimatikan kapan saja lewat menu room.")
+                "Posisi hanya diambil saat Anda menekan tombol bicara, dibulatkan ±100 m (cukup untuk tahu desanya). Tidak dilacak terus-menerus. Bisa dimatikan kapan saja lewat menu room.")
             .setPositiveButton("Bagikan") { _, _ -> enableShareLoc() }
             .setNegativeButton("Nanti") { _, _ -> }
             .show()
@@ -916,13 +914,15 @@ class MainActivity : ComponentActivity() {
         }
         val f = focusLoc()
         val sharing = PttPrefs.shareLoc(prefs, PttPrefs.code(prefs))
+        val place = f?.let { PttGeo.place(this, it.second) { renderMap() } }
         mapInfo?.text = when {
-            f != null -> "${f.first} · ${PttGeo.describe(PttGeo.me.value, f.second)}\n${PttGeo.coord(f.second)}  ·  ketuk untuk buka peta"
+            f != null -> (if (place != null) "📍 $place\n" else "") +
+                "${f.first} · ${PttGeo.describe(PttGeo.me.value, f.second)}\n${PttGeo.coord(f.second)}  ·  ketuk untuk buka peta"
             sharing -> "Belum ada lokasi anggota. Lokasi Anda dibagikan saat bicara."
             else -> "Lokasi Anda tidak dibagikan. Nyalakan di menu room."
         }
         if (mapShownVersion < 0) {
-            MiniMap.update(this, MiniMap.Snapshot(PttGeo.lastKnown(this), emptyMap(), null))
+            MiniMap.update(this, MiniMap.Snapshot(PttGeo.me.value, emptyMap(), null))
         }
     }
 
