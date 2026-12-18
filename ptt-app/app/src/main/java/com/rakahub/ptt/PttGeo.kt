@@ -44,7 +44,6 @@ object PttGeo {
     private val placeCache = ConcurrentHashMap<String, String>()
     private val placePending = ConcurrentHashMap<String, Boolean>()
     private val geoExec = Executors.newSingleThreadExecutor()
-    private val ID = Locale.forLanguageTag("id-ID")
 
     private fun placeKey(l: Loc) = String.format(Locale.US, "%.3f,%.3f", l.lat, l.lon) // ±100 m
 
