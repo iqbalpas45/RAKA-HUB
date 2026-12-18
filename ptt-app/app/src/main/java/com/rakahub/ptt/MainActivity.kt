@@ -113,19 +113,21 @@ class MainActivity : ComponentActivity() {
     private var lastTalker: String? = null
     private var lastMeTalking = false
 
-    private val doodle get() = PttPrefs.skin(prefs) == PttPrefs.SKIN_DOODLE
+    // Satu tema saja: "Neon Tropis" (kode lama skin Doodle tetap ada tapi tidak dipakai)
+    private val doodle = false
 
     // ---------- Warna & huruf ----------
 
-    private val white = 0xFFF2EEEA.toInt()
-    private val muted = 0xFFA8A29E.toInt()
-    private val orange = 0xFFFF4D1F.toInt()
-    private val card = 0xFF1B1B1B.toInt()
-    private val peachInk = 0xFF2A1E18.toInt()
+    private val white = 0xFFFFF4FA.toInt()
+    private val muted = 0xFFC9A6D9.toInt()
+    private val orange = 0xFFFF3D8B.toInt()   // aksen utama: pink neon
+    private val card = 0xFF22123A.toInt()
+    private val peachInk = 0xFFFFE3F1.toInt() // teks terang di atas latar senja
+    private val neonCyan = 0xFF3EF0E8.toInt()
 
-    private val fontDoto by lazy { font("fonts/Doto.ttf", Typeface.MONOSPACE) }
-    private val fontMono by lazy { font("fonts/SpaceMono-Regular.ttf", Typeface.MONOSPACE) }
-    private val fontMonoBold by lazy { font("fonts/SpaceMono-Bold.ttf", Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)) }
+    private val fontDoto by lazy { Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC) }
+    private val fontMono by lazy { Typeface.create("sans-serif-condensed", Typeface.NORMAL) }
+    private val fontMonoBold by lazy { Typeface.create("sans-serif-condensed", Typeface.BOLD) }
     private val fontHand by lazy { font("fonts/GochiHand.ttf", Typeface.DEFAULT) }
 
     private fun font(path: String, fallback: Typeface): Typeface =
@@ -310,7 +312,7 @@ class MainActivity : ComponentActivity() {
             isFillViewport = true
             background = if (doodle) GradientDrawable().apply { setColor(Color.BLACK) } else GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xFFEDBE98.toInt(), 0xFFB98E74.toInt(), 0xFF4A403B.toInt(), 0xFF1F1D1C.toInt())
+                intArrayOf(0xFF120624.toInt(), 0xFF35104F.toInt(), 0xFF7E1C68.toInt(), 0xFFB8336A.toInt(), 0xFF3A0F4D.toInt(), 0xFF140820.toInt())
             )
         }
         val col = LinearLayout(this).apply {
@@ -318,9 +320,9 @@ class MainActivity : ComponentActivity() {
             setPadding(dpi(22), dpi(18), dpi(22), dpi(24))
         }
         scroll.addView(col, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        window.statusBarColor = if (doodle) Color.BLACK else 0xFFEDBE98.toInt()
-        window.navigationBarColor = if (doodle) Color.BLACK else 0xFF1F1D1C.toInt()
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !doodle
+        window.statusBarColor = if (doodle) Color.BLACK else 0xFF120624.toInt()
+        window.navigationBarColor = if (doodle) Color.BLACK else 0xFF140820.toInt()
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
         return scroll to col
     }
 
@@ -359,8 +361,8 @@ class MainActivity : ComponentActivity() {
     private fun display(s: String, sizeDp: Float, color: Int = peachInk, offset: Int = 0, single: Int? = null): View =
         if (doodle) DoodleTextView(this).apply { text = s; sizePx = dp(sizeDp); this.offset = offset; this.single = single; contentDescription = s }
         else text(s, sizeDp * 0.85f, color, fontDoto).apply {
-            if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
-            letterSpacing = 0.03f
+            letterSpacing = 0.02f
+            setShadowLayer(dp(12f), 0f, 0f, 0xDDFF3D8B.toInt()) // pendar neon
         }
 
     private fun body(s: String, color: Int = if (doodle) 0xFFBDBDBD.toInt() else peachInk) =
@@ -374,7 +376,7 @@ class MainActivity : ComponentActivity() {
     private fun box(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         if (!doodle) {
-            background = GradientDrawable().apply { setColor(card); cornerRadius = dp(22f) }
+            background = GradientDrawable().apply { setColor(0xE622123A.toInt()); cornerRadius = dp(22f); setStroke(dpi(1), 0x66FF3D8B) }
             setPadding(dpi(18), dpi(16), dpi(18), dpi(18))
             elevation = dp(8f)
         }
@@ -418,10 +420,10 @@ class MainActivity : ComponentActivity() {
             typeface = fontDoto
             if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 26f else 26f)
-            setTextColor(white); setHintTextColor(0xFF5A5552.toInt())
+            setTextColor(white); setHintTextColor(0xFF8C6FA3.toInt())
             background = GradientDrawable().apply {
-                setColor(0xFF141414.toInt()); cornerRadius = dp(14f)
-                setStroke(dpi(2), 0xFF4A4644.toInt(), dp(6f), dp(4f))
+                setColor(0xFF1A0C2E.toInt()); cornerRadius = dp(14f)
+                setStroke(dpi(2), 0xFFFF3D8B.toInt())
             }
         }
     }
@@ -457,7 +459,11 @@ class MainActivity : ComponentActivity() {
 
     private fun sized(v: View, wDp: Int, hDp: Int): View { v.layoutParams = LinearLayout.LayoutParams(dpi(wDp), dpi(hDp)); return v }
 
-    private fun skinToggle(): View = row(
+    /** Pilihan skin sudah dihapus: hanya satu tema. */
+    private fun skinToggle(): View = View(this).apply { visibility = View.GONE }
+
+    @Suppress("unused")
+    private fun skinToggleOld(): View = row(
         sized(iconButton("palette", "Ganti skin", 70) { switchSkin() }, 48, 48),
         text(if (doodle) "  Skin: Doodle" else "  SKIN: DOT", if (doodle) 18f else 12f, if (doodle) 0xFFBDBDBD.toInt() else peachInk,
             if (doodle) fontHand else fontMonoBold).apply { setOnClickListener { switchSkin() } }
@@ -491,7 +497,7 @@ class MainActivity : ComponentActivity() {
             col.add(text("Walkie-talkie keluarga, cukup satu tombol.", 29f, Color.WHITE, fontHand), topDp = 18)
         } else {
             col.add(display("RAKA PTT", 60f).apply { setOnLongClickListener { askServer(); true } }, topDp = 18)
-            col.add(text("Walkie-talkie keluarga", 21f, 0xFF3B2A21.toInt(), fontDoto).apply {
+            col.add(text("Walkie-talkie keluarga", 21f, neonCyan, fontDoto).apply {
                 if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 700"
             }, topDp = 4)
             col.add(body("●  Siap terhubung"), topDp = 8)
@@ -564,7 +570,7 @@ class MainActivity : ComponentActivity() {
             dots = !doodle
             onColor = Color.WHITE
             accent = if (doodle) Color.WHITE else orange
-            offColor = if (doodle) Color.TRANSPARENT else 0xFF2C2A29.toInt()
+            offColor = if (doodle) Color.TRANSPARENT else 0xFF2E1A48.toInt()
             content = PttPrefs.inviteLink(code, srv, roomName)
             contentDescription = "Kode QR undangan"
         }
@@ -581,7 +587,7 @@ class MainActivity : ComponentActivity() {
         } else {
             codeBox.add(display(PttPrefs.prettyCode(code), 30f, white), topDp = 8)
         }
-        codeBox.add(button("Salin kode", if (doodle) 0xFF5A5A5A.toInt() else 0xFF2A2827.toInt(), false, 24) {
+        codeBox.add(button("Salin kode", if (doodle) 0xFF5A5A5A.toInt() else 0xFF2E1A48.toInt(), false, 24) {
             val cm = getSystemService(ClipboardManager::class.java)
             cm.setPrimaryClip(ClipData.newPlainText("Kode undangan", PttPrefs.prettyCode(code)))
             toast("Kode disalin")
@@ -653,13 +659,13 @@ class MainActivity : ComponentActivity() {
             override fun afterTextChanged(s: Editable?) = validate()
         })
         validate()
-        cb.add(button("Tempel dari clipboard", if (doodle) 0xFF5A5A5A.toInt() else 0xFF2A2827.toInt(), false, 35) {
+        cb.add(button("Tempel dari clipboard", if (doodle) 0xFF5A5A5A.toInt() else 0xFF2E1A48.toInt(), false, 35) {
             val clip = getSystemService(ClipboardManager::class.java).primaryClip
             val t = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
             val found = Regex("[2-9A-HJKMNP-Z]{4}-?[2-9A-HJKMNP-Z]{4}-?[2-9A-HJKMNP-Z]{4}").find(t.uppercase())?.value
             if (found != null) codeField.setText(PttPrefs.prettyCode(PttPrefs.normalizeCode(found))) else toast("Tidak ada kode di clipboard")
         }, topDp = 10)
-        cb.add(button("Scan QR undangan", if (doodle) 0xFF1EA7FF.toInt() else 0xFF2A2827.toInt(), false, 36) {
+        cb.add(button("Scan QR undangan", if (doodle) 0xFF1EA7FF.toInt() else 0xFF2E1A48.toInt(), false, 36) {
             startScan { t ->
                 val c = readInvite(t)
                 if (c != null) {
@@ -1155,7 +1161,7 @@ class MainActivity : ComponentActivity() {
                     FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             } else {
                 avatar.background = if (active) GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dpi(3), orange) }
-                    else DotRingDrawable(0xFF6B6562.toInt(), dp(3f), dp(6f))
+                    else DotRingDrawable(0xFF7A3FA0.toInt(), dp(3f), dp(6f))
                 avatar.addView(text(initial, 22f, if (active) orange else white, fontDoto).apply {
                     if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
                 }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
