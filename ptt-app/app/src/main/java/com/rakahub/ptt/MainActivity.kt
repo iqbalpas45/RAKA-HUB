@@ -106,6 +106,9 @@ class MainActivity : ComponentActivity() {
     private var statusView: TextView? = null
     private var onlineView: TextView? = null
     private var membersBox: LinearLayout? = null
+    private var mapView: android.widget.ImageView? = null
+    private var mapInfo: TextView? = null
+    private var mapShownVersion = -1
     private var lastMembers: List<String>? = null
     private var lastTalker: String? = null
     private var lastMeTalking = false
@@ -130,6 +133,19 @@ class MainActivity : ComponentActivity() {
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
     private fun dpi(v: Int) = dp(v.toFloat()).toInt()
+
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        val ok = res.values.any { it } || PttGeo.hasPermission(this)
+        val code = PttPrefs.code(prefs)
+        PttPrefs.setShareLoc(prefs, code, ok)
+        if (ok) {
+            toast("Lokasi dibagikan saat Anda bicara di room ini")
+            // Sambung ulang agar layanan juga boleh memakai lokasi saat bicara dari widget
+            if (PttService.state.value.running) PttService.connect(this)
+            PttGeo.lastKnown(this)
+        } else toast("Izin lokasi ditolak: lokasi tidak dibagikan")
+        renderMap()
+    }
 
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res[Manifest.permission.RECORD_AUDIO] == true ||
@@ -157,6 +173,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 PttService.second.collect { renderSecond(it) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                MiniMap.version.collect { renderMap() }
             }
         }
         lifecycleScope.launch { Updater.autoCheck(this@MainActivity) }
@@ -310,7 +331,9 @@ class MainActivity : ComponentActivity() {
         if (name != "talk") {
             talkView = null; pauseIcon = null; playIcon = null; pausedBanner = null; secondView = null
             hintView = null; statusView = null; onlineView = null; membersBox = null
+            mapView = null; mapInfo = null
         }
+        mapShownVersion = -1
         pausedLook = null
         lastMembers = null // paksa daftar anggota digambar ulang di layar baru
         setContentView(root)
@@ -736,6 +759,23 @@ class MainActivity : ComponentActivity() {
         membersBox = members
         col.add(mb, topDp = 18)
 
+        // Peta posisi anggota (minimap neon); ketuk = buka di aplikasi peta
+        val mapBox = box()
+        if (!doodle) mapBox.add(label("··  Posisi"))
+        val mv = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Peta posisi anggota"
+            setOnClickListener { openFocusMap() }
+        }
+        mapBox.add(mv, dpi(220), 8)
+        val mi = body("", if (doodle) 0xFFBDBDBD.toInt() else muted).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { openFocusMap() }
+        }
+        mapBox.add(mi, topDp = 6)
+        mapView = mv; mapInfo = mi
+        col.add(mapBox, topDp = 12)
+
         val sb = box()
         if (!doodle) sb.add(label("02  Kanal"))
         val status = if (doodle) text("Siap bicara", 24f, Color.WHITE, fontHand)
@@ -773,6 +813,7 @@ class MainActivity : ComponentActivity() {
         col.add(updateLink(), topDp = 2)
         show("talk", root)
         render(PttService.state.value)
+        maybeAskShareLoc()
         if (!paused()) ensureConnected()
     }
 
@@ -817,12 +858,81 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) { }
     }
 
+    // ---------- Lokasi saat bicara ----------
+
+    private fun toggleShareLoc() {
+        val code = PttPrefs.code(prefs)
+        if (PttPrefs.shareLoc(prefs, code)) {
+            PttPrefs.setShareLoc(prefs, code, false)
+            toast("Lokasi tidak lagi dibagikan di room ini")
+        } else enableShareLoc()
+        renderMap()
+    }
+
+    private fun enableShareLoc() {
+        if (PttGeo.hasPermission(this)) {
+            PttPrefs.setShareLoc(prefs, PttPrefs.code(prefs), true)
+            toast("Lokasi dibagikan saat Anda bicara di room ini")
+            PttGeo.lastKnown(this)
+        } else {
+            askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+
+    /** Sekali saja: tawarkan berbagi lokasi saat bicara. */
+    private fun maybeAskShareLoc() {
+        if (prefs.getBoolean(PttPrefs.KEY_LOC_ASKED, false)) return
+        prefs.edit().putBoolean(PttPrefs.KEY_LOC_ASKED, true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Bagikan lokasi saat bicara?")
+            .setMessage("Saat Anda menekan tombol bicara, posisi Anda ikut terkirim ke anggota room ini dan muncul di peta mereka. " +
+                "GPS hanya menyala sebentar saat bicara. Bisa dimatikan kapan saja lewat menu room.")
+            .setPositiveButton("Bagikan") { _, _ -> enableShareLoc() }
+            .setNegativeButton("Nanti") { _, _ -> }
+            .show()
+    }
+
+    /** Posisi yang sedang disorot: yang bicara, atau yang terakhir mengirim lokasi. */
+    private fun focusLoc(): Pair<String, PttGeo.Loc>? {
+        val a = PttService.state.value
+        val b = PttService.second.value
+        val others = b.locs + a.locs
+        val who = (a.talker ?: b.talker)?.takeIf { it in others } ?: others.maxByOrNull { it.value.ts }?.key ?: return null
+        return who to others.getValue(who)
+    }
+
+    private fun openFocusMap() {
+        val f = focusLoc()
+        if (f == null) { toast("Belum ada lokasi anggota"); return }
+        try { startActivity(PttGeo.mapIntent(f.first, f.second)) } catch (e: Exception) { toast("Tidak ada aplikasi peta") }
+    }
+
+    private fun renderMap() {
+        val mv = mapView ?: return
+        val v = MiniMap.version.value
+        if (v != mapShownVersion) {
+            val bmp = MiniMap.load(this)
+            if (bmp != null) { mv.setImageBitmap(bmp); mapShownVersion = v }
+        }
+        val f = focusLoc()
+        val sharing = PttPrefs.shareLoc(prefs, PttPrefs.code(prefs))
+        mapInfo?.text = when {
+            f != null -> "${f.first} · ${PttGeo.describe(PttGeo.me.value, f.second)}\n${PttGeo.coord(f.second)}  ·  ketuk untuk buka peta"
+            sharing -> "Belum ada lokasi anggota. Lokasi Anda dibagikan saat bicara."
+            else -> "Lokasi Anda tidak dibagikan. Nyalakan di menu room."
+        }
+        if (mapShownVersion < 0) {
+            MiniMap.update(this, MiniMap.Snapshot(PttGeo.lastKnown(this), emptyMap(), null))
+        }
+    }
+
     private fun confirmLeave() {
         val code = PttPrefs.code(prefs)
         val items = arrayOf(
             "Pindah room",
             "Ganti nama room",
             "Room kedua di widget (tombol B)",
+            if (PttPrefs.shareLoc(prefs, code)) "Lokasi saat bicara: NYALA (ketuk = matikan)" else "Lokasi saat bicara: MATI (ketuk = nyalakan)",
             "Keluar dari room",
             "Keluar & hapus room ini dari daftar"
         )
@@ -833,8 +943,9 @@ class MainActivity : ComponentActivity() {
                     0 -> pickRoom(exclude = code)
                     1 -> askRoomName(code) { showTalk() }
                     2 -> pickSecond()
-                    3 -> leaveRoom(forget = false)
-                    4 -> leaveRoom(forget = true)
+                    3 -> toggleShareLoc()
+                    4 -> leaveRoom(forget = false)
+                    5 -> leaveRoom(forget = true)
                 }
             }
             .setNegativeButton("Batal", null)
@@ -955,6 +1066,7 @@ class MainActivity : ComponentActivity() {
             else -> if (doodle) "Belum terhubung" else "OFFLINE"
         }
         statusView?.text = msg
+        renderMap()
         if (s.members != lastMembers || s.talker != lastTalker || s.meTalking != lastMeTalking) {
             lastMembers = s.members; lastTalker = s.talker; lastMeTalking = s.meTalking
             renderMembers(s)
