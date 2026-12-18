@@ -477,7 +477,7 @@ class PttService : Service() {
         if (others.isEmpty() && PttGeo.me.value == null) return
         val talker = a.talker ?: b.talker
         val focus = talker?.takeIf { it in others } ?: others.maxByOrNull { it.value.ts }?.key
-        MiniMap.update(this, MiniMap.Snapshot(PttGeo.lastKnown(this), others, focus)) { PttWidget.refresh(this) }
+        MiniMap.update(this, MiniMap.Snapshot(PttGeo.me.value, others, focus)) { PttWidget.refresh(this) }
     }
 
     private fun endTalk() {

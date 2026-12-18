@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -19,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -36,11 +40,67 @@ object PttGeo {
     /** Posisi terakhir HP ini yang diketahui. */
     val me: StateFlow<Loc?> = _me.asStateFlow()
 
+    // ---------- Nama tempat (desa, kecamatan, kabupaten) dari koordinat ----------
+    private val placeCache = ConcurrentHashMap<String, String>()
+    private val placePending = ConcurrentHashMap<String, Boolean>()
+    private val geoExec = Executors.newSingleThreadExecutor()
+    private val ID = Locale.forLanguageTag("id-ID")
+
+    private fun placeKey(l: Loc) = String.format(Locale.US, "%.3f,%.3f", l.lat, l.lon) // ±100 m
+
+    /**
+     * Nama wilayah untuk koordinat, mis. "Pakansari, Kec. Cibinong, Kab. Bogor".
+     * Bila belum diketahui: mencari di latar belakang (Geocoder bawaan HP), lalu memanggil onReady.
+     */
+    fun place(ctx: Context, l: Loc, onReady: () -> Unit): String? {
+        val k = placeKey(l)
+        placeCache[k]?.let { return it }
+        if (!Geocoder.isPresent() || placePending.putIfAbsent(k, true) != null) return null
+        val app = ctx.applicationContext
+        geoExec.execute {
+            val name = try {
+                @Suppress("DEPRECATION")
+                Geocoder(app, ID).getFromLocation(l.lat, l.lon, 1)?.firstOrNull()?.let { placeName(it) }
+            } catch (e: Exception) { null }
+            if (!name.isNullOrEmpty()) {
+                placeCache[k] = name
+                Handler(Looper.getMainLooper()).post(onReady)
+            } else {
+                // coba lagi paling cepat 2 menit kemudian (mis. sedang tanpa internet)
+                Handler(Looper.getMainLooper()).postDelayed({ placePending.remove(k) }, 120_000)
+                return@execute
+            }
+            placePending.remove(k)
+        }
+        return null
+    }
+
+    private fun short(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }
+        ?.replace(Regex("^Kabupaten ", RegexOption.IGNORE_CASE), "Kab. ")
+        ?.replace(Regex("^Kecamatan ", RegexOption.IGNORE_CASE), "Kec. ")
+        ?.replace(Regex("^Kelurahan ", RegexOption.IGNORE_CASE), "")
+        ?.replace(Regex("^Desa ", RegexOption.IGNORE_CASE), "")
+
+    private fun placeName(a: Address): String {
+        val parts = listOfNotNull(short(a.subLocality), short(a.locality), short(a.subAdminArea))
+            .distinctBy { it.lowercase() }
+        return (if (parts.isEmpty()) listOfNotNull(short(a.adminArea)) else parts).joinToString(", ")
+    }
+
     fun hasPermission(ctx: Context): Boolean =
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    private fun Location.toLoc() = Loc(latitude, longitude, accuracy.roundToInt(), time)
+    /**
+     * Posisi sengaja dibulatkan ke ±100 m (3 desimal) dan akurasi minimal 100 m:
+     * cukup untuk tahu desa/kelurahan, tidak sampai rumah.
+     */
+    private fun Location.toLoc() = Loc(
+        Math.round(latitude * 1000) / 1000.0,
+        Math.round(longitude * 1000) / 1000.0,
+        maxOf(accuracy.roundToInt(), 100),
+        time
+    )
 
     private fun remember(l: Loc) {
         if ((_me.value?.ts ?: 0L) <= l.ts) _me.value = l
@@ -68,11 +128,13 @@ object PttGeo {
         if (!hasPermission(ctx)) return
         val last = lastKnown(ctx)
         if (last != null) onLoc(last)
-        if (last != null && System.currentTimeMillis() - last.ts < 90_000 && last.acc <= 30) return
+        // Posisi kasar cukup: pakai yang tersimpan bila belum 5 menit dan tidak lebih dari ±500 m
+        if (last != null && System.currentTimeMillis() - last.ts < 300_000 && last.acc <= 500) return
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
         val provider = when {
-            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            // jaringan (Wi-Fi/BTS) dulu: hemat baterai dan cukup untuk tingkat desa
             lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
             else -> return
         }
         val main = Handler(Looper.getMainLooper())
@@ -89,7 +151,7 @@ object PttGeo {
             if (Build.VERSION.SDK_INT >= 30) {
                 val cs = CancellationSignal()
                 lm.getCurrentLocation(provider, cs, ctx.mainExecutor) { deliver(it) }
-                main.postDelayed({ cs.cancel() }, 30_000)
+                main.postDelayed({ cs.cancel() }, 20_000)
             } else {
                 val listener = object : LocationListener {
                     override fun onLocationChanged(location: Location) { deliver(location) }
@@ -100,7 +162,7 @@ object PttGeo {
                 }
                 @Suppress("DEPRECATION")
                 lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
-                main.postDelayed({ lm.removeUpdates(listener) }, 30_000)
+                main.postDelayed({ lm.removeUpdates(listener) }, 20_000)
             }
         } catch (e: Exception) { }
     }

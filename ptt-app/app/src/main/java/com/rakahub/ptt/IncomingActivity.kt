@@ -226,7 +226,8 @@ class IncomingActivity : ComponentActivity() {
     private fun renderLoc(s: PttState) {
         val l = talkerLoc(s)
         if (l == null) { locView.visibility = View.GONE; mapView.visibility = View.GONE; return }
-        locView.text = "📍 " + PttGeo.describe(PttGeo.me.value, l)
+        val place = PttGeo.place(this, l) { renderLoc(roomFlow.value) }
+        locView.text = "📍 " + (if (place != null) "$place\n" else "") + PttGeo.describe(PttGeo.me.value, l)
         locView.visibility = View.VISIBLE
         val v = MiniMap.version.value
         if (v != mapShown) MiniMap.load(this)?.let { mapView.setImageBitmap(it); mapShown = v }

@@ -12,8 +12,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import java.util.Calendar
@@ -104,8 +106,29 @@ class PttWidget : AppWidgetProvider() {
                 else -> ""
             })
 
-            // Minimap (disembunyikan bila widget terlalu pendek)
-            if (hDp < 160) {
+            // Nama wilayah (di luar peta): pembicara / lokasi terakhir, atau posisi sendiri
+            val placeLoc = whoLoc ?: me
+            val place = placeLoc?.let { PttGeo.place(ctx, it) { refresh(ctx) } }
+            if (place != null) {
+                rv.setTextViewText(R.id.widget_place, (if (whoLoc == null) "📍 Anda: " else "📍 ") + place)
+                rv.setViewVisibility(R.id.widget_place, View.VISIBLE)
+            } else rv.setViewVisibility(R.id.widget_place, View.GONE)
+
+            // Ukuran: peta bundar sebesar tinggi isi, tombol mengisi sisa ruang
+            val usageOn = PttPrefs.usage(p)?.let { it.limit > 0 && System.currentTimeMillis() < it.reset } == true
+            val bodyH = hDp - 34 - (if (usageOn) 26 else 0) - 12
+            val mapDp = minOf(bodyH, (wDp * 0.45f).toInt()).coerceAtLeast(0)
+            val showMap = mapDp >= 80
+            val rightW = wDp - 16 - (if (showMap) mapDp + 8 else 0)
+            val cellW = ((rightW - 8) / 2).coerceAtLeast(60)
+            val btnH = (bodyH - 84 - 4 - 16).coerceIn(36, 200)
+            if (showMap && Build.VERSION.SDK_INT >= 31) {
+                rv.setViewLayoutWidth(R.id.widget_map, mapDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+                rv.setViewLayoutHeight(R.id.widget_map, mapDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+            }
+
+            // Minimap (disembunyikan bila widget terlalu kecil)
+            if (!showMap) {
                 rv.setViewVisibility(R.id.widget_map, View.GONE)
             } else {
                 val map = MiniMap.load(ctx)
@@ -122,9 +145,9 @@ class PttWidget : AppWidgetProvider() {
             }
 
             // Tombol A (room utama)
-            rv.setImageViewBitmap(R.id.widget_img, renderButton(ctx, a, "A", paused))
-            rv.setTextViewText(R.id.widget_name_a, nameA)
-            rv.setTextViewText(R.id.widget_sub_a, sub(a, paused))
+            rv.setImageViewBitmap(R.id.widget_img, renderButton(ctx, a, "A", paused, cellW, btnH))
+            rv.setTextViewText(R.id.widget_name_a, "$nameA · ${sub(a, paused)}")
+            rv.setViewVisibility(R.id.widget_sub_a, View.GONE)
             rv.setOnClickPendingIntent(R.id.widget_cell_a,
                 if (a.connected) PendingIntent.getBroadcast(ctx, 42,
                     Intent(ctx, PttWidget::class.java).setAction(ACTION_TAP), flags)
@@ -132,21 +155,20 @@ class PttWidget : AppWidgetProvider() {
 
             // Tombol B (room kedua) atau ajakan memilihnya
             if (nameB == null) {
-                rv.setImageViewBitmap(R.id.widget_img_b, renderButton(ctx, null, "+", paused))
-                rv.setTextViewText(R.id.widget_name_b, "Room B")
-                rv.setTextViewText(R.id.widget_sub_b, "ketuk untuk pilih")
+                rv.setImageViewBitmap(R.id.widget_img_b, renderButton(ctx, null, "+", paused, cellW, btnH))
+                rv.setTextViewText(R.id.widget_name_b, "Room B · ketuk untuk pilih")
                 rv.setOnClickPendingIntent(R.id.widget_cell_b, PendingIntent.getActivity(ctx, 47,
                     Intent(ctx, MainActivity::class.java).putExtra(EXTRA_PICK_SECOND, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags))
             } else {
-                rv.setImageViewBitmap(R.id.widget_img_b, renderButton(ctx, b, "B", paused))
-                rv.setTextViewText(R.id.widget_name_b, nameB)
-                rv.setTextViewText(R.id.widget_sub_b, sub(b, paused))
+                rv.setImageViewBitmap(R.id.widget_img_b, renderButton(ctx, b, "B", paused, cellW, btnH))
+                rv.setTextViewText(R.id.widget_name_b, "$nameB · ${sub(b, paused)}")
                 rv.setOnClickPendingIntent(R.id.widget_cell_b,
                     if (b.connected) PendingIntent.getBroadcast(ctx, 46,
                         Intent(ctx, PttWidget::class.java).setAction(ACTION_TAP).putExtra(EXTRA_SLOT_B, true), flags)
                     else openMain)
             }
+            rv.setViewVisibility(R.id.widget_sub_b, View.GONE)
             rv.setViewVisibility(R.id.widget_cell_b, View.VISIBLE)
 
             // Pemakaian bandwidth server (Render) bulan ini
@@ -188,7 +210,7 @@ class PttWidget : AppWidgetProvider() {
         private fun renderHeader(ctx: Context, wDp: Int): Bitmap {
             val dp = ctx.resources.displayMetrics.density
             val w = (wDp * dp).toInt().coerceIn(300, 1400)
-            val h = (44 * dp).toInt().coerceAtLeast(60)
+            val h = (34 * dp).toInt().coerceAtLeast(48)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -215,15 +237,17 @@ class PttWidget : AppWidgetProvider() {
         }
 
         /** Tombol room berbentuk kotak miring neon; warna menurut keadaan room. */
-        private fun renderButton(ctx: Context, s: PttState?, letter: String, paused: Boolean): Bitmap {
+        private fun renderButton(ctx: Context, s: PttState?, letter: String, paused: Boolean, wDp: Int, hDp: Int): Bitmap {
             val dp = ctx.resources.displayMetrics.density
-            val h = (40 * dp).toInt().coerceIn(60, 160)
-            val w = (h * 2.2f).toInt()
+            // Bentuk mengikuti ruang tombol (tidak lebih tinggi dari lebarnya), maks ±600 px
+            val scale = minOf(dp, 600f / maxOf(wDp, hDp))
+            val w = (wDp * scale).toInt().coerceAtLeast(80)
+            val h = (minOf(hDp, wDp) * scale).toInt().coerceAtLeast(40)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
             val skew = h * 0.22f
-            val sw = h * 0.07f
+            val sw = minOf(h, w) * 0.06f
             val shape = Path().apply {
                 moveTo(skew + sw, sw); lineTo(w - sw, sw); lineTo(w - skew - sw, h - sw); lineTo(sw, h - sw); close()
             }
@@ -243,7 +267,7 @@ class PttWidget : AppWidgetProvider() {
             c.drawPath(shape, p)
             p.style = Paint.Style.FILL; p.color = ink
             p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
-            p.textSize = h * 0.62f; p.textAlign = Paint.Align.CENTER
+            p.textSize = minOf(h * 0.6f, w * 0.4f); p.textAlign = Paint.Align.CENTER
             val word = when {
                 s == null -> letter
                 paused -> "II"
@@ -251,7 +275,7 @@ class PttWidget : AppWidgetProvider() {
                 wait -> "TUNGGU"
                 else -> letter
             }
-            if (word.length > 2) p.textSize = h * 0.36f
+            if (word.length > 2) p.textSize = minOf(h * 0.34f, w * 0.17f)
             val fm = p.fontMetrics
             c.drawText(word, w / 2f, h / 2f - (fm.ascent + fm.descent) / 2f, p)
             return bmp

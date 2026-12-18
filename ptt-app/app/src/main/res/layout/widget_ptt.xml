@@ -9,7 +9,7 @@
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp">
+        android:layout_height="34dp">
 
         <ImageView
             android:id="@+id/widget_header"
@@ -20,8 +20,8 @@
 
         <TextView
             android:id="@+id/widget_pause"
-            android:layout_width="36dp"
-            android:layout_height="28dp"
+            android:layout_width="40dp"
+            android:layout_height="26dp"
             android:layout_gravity="end|center_vertical"
             android:layout_marginEnd="10dp"
             android:background="@drawable/widget_btn"
@@ -38,21 +38,22 @@
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="10dp"
+        android:paddingStart="8dp"
         android:paddingTop="6dp"
-        android:paddingEnd="10dp">
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp">
 
         <ImageView
             android:id="@+id/widget_map"
-            android:layout_width="112dp"
-            android:layout_height="112dp"
-            android:layout_marginEnd="10dp"
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_marginEnd="8dp"
             android:contentDescription="Peta posisi anggota"
             android:scaleType="fitCenter" />
 
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -64,7 +65,7 @@
                 android:maxLines="1"
                 android:text="SIAP"
                 android:textColor="#3EF0E8"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/widget_talker"
@@ -74,8 +75,19 @@
                 android:maxLines="1"
                 android:text="Raka PTT"
                 android:textColor="#FF3D8B"
-                android:textSize="20sp"
+                android:textSize="24sp"
                 android:textStyle="bold|italic" />
+
+            <TextView
+                android:id="@+id/widget_place"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFC0DA"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/widget_dist"
@@ -84,18 +96,19 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="#FFE08A"
-                android:textSize="11sp" />
+                android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="4dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
                     android:id="@+id/widget_cell_a"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center_horizontal"
                     android:orientation="vertical">
@@ -103,7 +116,8 @@
                     <ImageView
                         android:id="@+id/widget_img"
                         android:layout_width="match_parent"
-                        android:layout_height="40dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
                         android:contentDescription="Bicara ke room A"
                         android:scaleType="fitCenter" />
 
@@ -115,7 +129,7 @@
                         android:gravity="center"
                         android:maxLines="1"
                         android:textColor="#FFC0DA"
-                        android:textSize="10sp" />
+                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/widget_sub_a"
@@ -131,8 +145,8 @@
                 <LinearLayout
                     android:id="@+id/widget_cell_b"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:gravity="center_horizontal"
                     android:orientation="vertical">
@@ -140,7 +154,8 @@
                     <ImageView
                         android:id="@+id/widget_img_b"
                         android:layout_width="match_parent"
-                        android:layout_height="40dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
                         android:contentDescription="Bicara ke room B"
                         android:scaleType="fitCenter" />
 
@@ -152,7 +167,7 @@
                         android:gravity="center"
                         android:maxLines="1"
                         android:textColor="#BFF5F2"
-                        android:textSize="10sp" />
+                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/widget_sub_b"
@@ -173,10 +188,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="12dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="10dp"
+        android:paddingStart="10dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="8dp"
         android:visibility="gone">
 
         <TextView
