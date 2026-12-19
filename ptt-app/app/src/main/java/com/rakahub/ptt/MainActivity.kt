@@ -272,17 +272,24 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    // Tombol volume bawah = tombol bicara saat di layar bicara
+    /** Tombol volume bawah, tombol XCover, atau tombol fisik pilihan pengguna = tombol bicara. */
+    private fun isPttKey(keyCode: Int): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return true
+        if (keyCode == PttPrefs.KEYCODE_XCOVER && prefs.getBoolean(PttPrefs.KEY_XCOVER, false)) return true
+        val custom = prefs.getInt(PttPrefs.KEY_PTT_KEY, 0)
+        return custom != 0 && keyCode == custom
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && screen == "talk" && PttService.state.value.connected) {
-            if (event.repeatCount == 0) { talkView?.held = true; PttService.pressTalk() }
+        if (isPttKey(keyCode) && screen == "talk" && PttService.state.value.connected) {
+            if (event.repeatCount == 0) { talkView?.held = true; pressSlot() }
             return true
         }
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && screen == "talk" && PttService.state.value.connected) {
+        if (isPttKey(keyCode) && screen == "talk" && PttService.state.value.connected) {
             talkView?.held = false
             PttService.releaseTalk()
             return true
@@ -333,6 +340,10 @@ class MainActivity : ComponentActivity() {
             talkView = null; pauseIcon = null; playIcon = null; pausedBanner = null; secondView = null
             hintView = null; statusView = null; onlineView = null; membersBox = null
             mapView = null; mapInfo = null
+            titleView = null; tabA = null; tabB = null; dotA = null; dotB = null; handsBadge = null
+            panelView = null; dockHands = null; dockSet = null; dockSwapLabel = null
+            handsBtns = emptyList(); sensBtns = emptyList(); sensBox = null
+            keyValue = null; xcoverValue = null; secondValue = null
         }
         mapShownVersion = -1
         pausedLook = null
@@ -691,137 +702,523 @@ class MainActivity : ComponentActivity() {
         show("join", root)
     }
 
-    // ---------- Layar 4: bicara ----------
+    // ---------- Layar 4: bicara (satu layar: tab A/B, pindah room, dok, panel pengaturan) ----------
+
+    private var slotB = false
+    private var titleView: TextView? = null
+    private var tabA: TextView? = null
+    private var tabB: TextView? = null
+    private var dotA: View? = null
+    private var dotB: View? = null
+    private var handsBadge: TextView? = null
+    private var panelView: View? = null
+    private var dockHands: Pair<LinearLayout, SketchDrawable>? = null
+    private var dockSet: Pair<LinearLayout, SketchDrawable>? = null
+    private var dockSwapLabel: TextView? = null
+    private var handsBtns: List<TextView> = emptyList()
+    private var sensBtns: List<TextView> = emptyList()
+    private var sensBox: View? = null
+    private var keyValue: TextView? = null
+    private var xcoverValue: TextView? = null
+    private var secondValue: TextView? = null
+
+    private val ink = 0xFF1A0A2E.toInt()
+    private val panelBg = 0xFF241238.toInt()
+    private val chipLine = 0xFF4A2E66.toInt()
+
+    private fun rounded(fill: Int, radiusDp: Float, stroke: Int = 0, strokeDp: Float = 0f) = GradientDrawable().apply {
+        setColor(fill); cornerRadius = dp(radiusDp)
+        if (strokeDp > 0f) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), stroke)
+    }
+
+    private fun chip(s: String, onClick: () -> Unit) = TextView(this).apply {
+        text = s; gravity = Gravity.CENTER; maxLines = 1
+        typeface = fontMonoBold; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setPadding(dpi(14), 0, dpi(14), 0)
+        isClickable = true; isFocusable = true
+        setOnClickListener { onClick() }
+    }
+
+    /** Tombol dok bawah: ikon garis + tulisan kecil. */
+    private fun dockButton(kind: String, label: String, seed: Int, onClick: () -> Unit): Triple<LinearLayout, SketchDrawable, TextView> {
+        val icon = SketchDrawable(kind, white, null, dp(2.2f), seed, 0f)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            background = rounded(panelBg, 18f)
+            isClickable = true; isFocusable = true
+            contentDescription = label
+            setOnClickListener { onClick() }
+        }
+        box.addView(View(this).apply { background = icon }, LinearLayout.LayoutParams(dpi(22), dpi(22)))
+        val t = text(label, 11f, white, fontMonoBold).apply { gravity = Gravity.CENTER; maxLines = 1 }
+        box.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4) })
+        return Triple(box, icon, t)
+    }
+
+    /** Baris pengaturan: nama di kiri, nilai di kanan. */
+    private fun settingRow(name: String, value: String, valueColor: Int, onClick: () -> Unit): Pair<View, TextView> {
+        val v = text(value, 13f, valueColor, fontMonoBold).apply { gravity = Gravity.END; maxLines = 1 }
+        val r = row(
+            text(name, 14f, white, fontMono).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) },
+            v
+        ).apply {
+            minimumHeight = dpi(48)
+            isClickable = true; isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        return r to v
+    }
+
+    private fun segmented(labels: List<String>, onPick: (Int) -> Unit): Pair<LinearLayout, List<TextView>> {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btns = labels.mapIndexed { i, l ->
+            chip(l) { onPick(i) }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }.also {
+                box.addView(it, LinearLayout.LayoutParams(0, dpi(44), 1f).apply { if (i > 0) leftMargin = dpi(6) })
+            }
+        }
+        return box to btns
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showTalk() {
-        PttPrefs.rememberRoom(prefs, PttPrefs.code(prefs))
-        val (root, col) = frame()
         val code = PttPrefs.code(prefs)
-        val roomLabel = PttPrefs.roomLabel(prefs, code)
+        PttPrefs.rememberRoom(prefs, code)
+        val second = PttPrefs.second(prefs)
+        slotB = prefs.getBoolean(PttPrefs.KEY_SLOT_B, false) && second.isNotEmpty()
+
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF130720.toInt(), 0xFF2C0E47.toInt(), 0xFF7A1C5E.toInt(), 0xFF3A1048.toInt(), 0xFF170820.toInt()))
+        }
+        window.statusBarColor = 0xFF130720.toInt()
+        window.navigationBarColor = 0xFF170820.toInt()
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16), dpi(14), dpi(16), dpi(12))
+        }
+        root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // Kepala: nama room (ketuk = ganti nama) · online · kode, lalu jeda dan undang
         val title = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            setOnClickListener { askRoomName(code) { showTalk() } }   // ketuk nama room = ganti nama
+            setOnClickListener { askRoomName(activeCode()) { showTalk() } }
         }
-        title.addView(
-            (if (doodle) text(roomLabel, 25f, Color.WHITE, fontHand)
-            else text(roomLabel.uppercase(), 24f, peachInk, fontDoto).apply {
-                if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
-            }).apply { maxLines = 2 }
-        )
-        val online = body("Menghubungkan…", if (doodle) 0xFF2ECC71.toInt() else peachInk)
-        title.addView(online)
-        onlineView = online
-        // Tombol jeda/lanjut: satu ketukan, ikonnya berganti ⏸ ↔ ▶
+        val tv = text(PttPrefs.roomLabel(prefs, code).uppercase(), 24f, peachInk, fontDoto).apply {
+            if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setShadowLayer(dp(12f), 0f, 0f, 0xDDFF3D8B.toInt())
+        }
+        title.addView(tv); titleView = tv
+        val online = body("Menghubungkan…", peachInk).apply { maxLines = 1 }
+        title.addView(online); onlineView = online
         val pp = FrameLayout(this)
         val pauseIc = iconButton("pause", "Jeda room", 57) { togglePause() }
         val playIc = iconButton("play", "Lanjutkan room", 59) { togglePause() }
         pp.addView(pauseIc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         pp.addView(playIc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         pauseIcon = pauseIc; playIcon = playIc
-        val header = row(
-            sized(iconButton("exit", "Keluar atau pindah room", 41) { confirmLeave() }, 50, 50),
-            title.also { it.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dpi(14) } },
-            sized(pp, 50, 50),
-            sized(iconButton("people", "Undang anggota", 44) { showRoom() }, 50, 50).also {
+        col.add(row(
+            title.also { it.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) },
+            sized(pp, 48, 48),
+            sized(iconButton("people", "Undang anggota", 44) { showRoom() }, 48, 48).also {
                 (it.layoutParams as LinearLayout.LayoutParams).leftMargin = dpi(8)
             }
-        )
-        col.add(header)
-        // Pita kuning saat room dijeda: beda jelas dari keadaan aktif
-        val banner = text(if (doodle) "⏸  Room dijeda · ketuk untuk lanjut" else "⏸  ROOM DIJEDA · KETUK UNTUK LANJUT",
-            if (doodle) 20f else 12f, 0xFF1A1600.toInt(), if (doodle) fontHand else fontMonoBold).apply {
+        ))
+
+        // Pita kuning saat room dijeda
+        val banner = text("⏸  ROOM DIJEDA · KETUK UNTUK LANJUT", 12f, 0xFF1A1600.toInt(), fontMonoBold).apply {
             gravity = Gravity.CENTER
             setPadding(dpi(14), dpi(10), dpi(14), dpi(10))
-            background = if (doodle) SketchDrawable("pill", pausedYellow, pausedYellow, dp(2f), 63)
-                else GradientDrawable().apply { setColor(pausedYellow); cornerRadius = dp(14f) }
+            background = rounded(pausedYellow, 14f)
             isClickable = true
             setOnClickListener { togglePause() }
             visibility = View.GONE
         }
         pausedBanner = banner
-        col.add(banner, topDp = 12)
-        // Pindah room selalu terlihat: kode room sekarang + ketuk untuk pindah
-        col.add(button("Kode ${PttPrefs.prettyCode(code)}  ·  Pindah ⇄",
-            if (doodle) 0xFF5A5A5A.toInt() else card, false, 61) { pickRoom(exclude = code) }, topDp = 12)
-        // Room kedua untuk tombol B di widget (didengar bersamaan dengan room ini)
-        val sv = body("", if (doodle) 0xFF8F8F8F.toInt() else muted).apply {
-            gravity = Gravity.CENTER
-            isClickable = true
-            setPadding(0, dpi(8), 0, dpi(4))
-            setOnClickListener { pickSecond() }
-        }
-        secondView = sv
-        col.add(sv, topDp = 2)
-        renderSecond(PttService.second.value)
+        col.add(banner, topDp = 10)
 
-        val mb = box()
-        if (!doodle) mb.add(label("01  Anggota"))
+        // Tab A / B (juga bisa digeser di area tombol bicara)
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(0xFF1C0D2E.toInt(), 18f)
+            setPadding(dpi(5), dpi(5), dpi(5), dpi(5))
+        }
+        val ta = chip("") { selectSlot(false) }.apply { gravity = Gravity.CENTER_VERTICAL; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val tb = chip("") { selectSlot(true) }.apply { gravity = Gravity.CENTER_VERTICAL; ellipsize = android.text.TextUtils.TruncateAt.END }
+        tb.setOnLongClickListener { pickSecond(); true }
+        tabs.addView(ta, LinearLayout.LayoutParams(0, dpi(44), 1f))
+        tabs.addView(tb, LinearLayout.LayoutParams(0, dpi(44), 1f).apply { leftMargin = dpi(6) })
+        tabA = ta; tabB = tb
+        col.add(tabs, topDp = 12)
+
+        // Pindah room langsung di layar ini: ketuk = masuk, tahan = jadikan tombol B
+        col.add(row(
+            label("Pindah room").apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) },
+            text("tahan = jadikan tombol B", 11f, muted, fontMono)
+        ), topDp = 12)
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val saved = (listOf(code) + PttPrefs.rooms(prefs)).distinct()
+        saved.forEach { c ->
+            val isA = c == code
+            val isB = c == second
+            val ch = chip((if (isA) "A · " else if (isB) "B · " else "") + PttPrefs.roomLabel(prefs, c)) {
+                when {
+                    isA -> selectSlot(false)
+                    isB -> { PttPrefs.setSecond(prefs, code); PttService.refreshSecond(); PttWidget.refresh(this); switchTo(c) } // tukar A ↔ B
+                    else -> switchTo(c)
+                }
+            }
+            ch.setTextColor(if (isA) ink else white)
+            ch.background = when {
+                isA -> rounded(orange, 20f)
+                isB -> rounded(panelBg, 20f, neonCyan, 1.5f)
+                else -> rounded(panelBg, 20f, chipLine, 1.5f)
+            }
+            if (!isA) ch.setOnLongClickListener { setSecondRoom(c); true }
+            strip.addView(ch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(40)).apply { rightMargin = dpi(8) })
+        }
+        strip.addView(chip("+ Gabung / buat") { addRoomMenu() }.apply {
+            setTextColor(white)
+            background = GradientDrawable().apply { cornerRadius = dp(20f); setStroke(dpi(1).coerceAtLeast(2), muted, dp(5f), dp(4f)) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(40)))
+        col.add(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) }, topDp = 8)
+
+        // Anggota room yang sedang dipilih
         val members = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(members) }
-        mb.add(hs, topDp = 8)
+        col.add(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            background = rounded(0xB31C0D2E.toInt(), 18f)
+            setPadding(dpi(10), dpi(8), dpi(10), dpi(8))
+            addView(members)
+        }, topDp = 12)
         membersBox = members
-        col.add(mb, topDp = 18)
 
-        // Peta posisi anggota (minimap neon); ketuk = buka di aplikasi peta
-        val mapBox = box()
-        if (!doodle) mapBox.add(label("··  Posisi"))
-        val mv = android.widget.ImageView(this).apply {
-            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Peta posisi anggota"
-            setOnClickListener { openFocusMap() }
+        // Area bicara: status, tombol, titik A/B. Geser kiri/kanan = pindah A ↔ B.
+        val area = FrameLayout(this)
+        val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val status = text("SIAP_", 26f, white, fontDoto).apply {
+            if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
+            gravity = Gravity.CENTER; maxLines = 1
         }
-        mapBox.add(mv, dpi(220), 8)
-        val mi = body("", if (doodle) 0xFFBDBDBD.toInt() else muted).apply {
+        top.addView(status); statusView = status
+        val badge = text("", 11f, 0xFF2A1600.toInt(), fontMonoBold).apply {
             gravity = Gravity.CENTER
-            setOnClickListener { openFocusMap() }
+            setPadding(dpi(12), dpi(5), dpi(12), dpi(5))
+            background = rounded(0xFFFFD23F.toInt(), 12f)
+            visibility = View.GONE
         }
-        mapBox.add(mi, topDp = 6)
-        if (PttPrefs.MAP_ON) {
-            mapView = mv; mapInfo = mi
-            col.add(mapBox, topDp = 12)
-        }
+        top.addView(badge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(6) })
+        handsBadge = badge
+        area.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { topMargin = dpi(6) })
 
-        val sb = box()
-        if (!doodle) sb.add(label("02  Kanal"))
-        val status = if (doodle) text("Siap bicara", 24f, Color.WHITE, fontHand)
-            else text("SIAP_", 28f, white, fontDoto).apply { if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900" }
-        sb.add(status, topDp = 4)
-        statusView = status
-        col.add(sb, topDp = 12)
-
-        val talk = TalkButtonView(this, doodle, resources.displayMetrics.density)
+        val talk = TalkButtonView(this, false, resources.displayMetrics.density)
         var resumeTap = false
+        var downX = 0f
+        var swiped = false
+        // Tunda sebentar sebelum minta giliran, supaya geser A ↔ B tidak sempat mengirim suara
+        val startTalk = Runnable { if (!swiped && talk.held) pressSlot() }
         talk.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (talk.paused) { resumeTap = true; togglePause() }   // saat dijeda, ketukan = lanjutkan room
-                    else { v.isPressed = true; talk.held = true; startTalkOrConnect() }
+                    downX = e.rawX; swiped = false
+                    if (talk.paused) { resumeTap = true; togglePause() }
+                    else { v.isPressed = true; talk.held = true; v.postDelayed(startTalk, 90L) }
+                }
+                MotionEvent.ACTION_MOVE -> if (!resumeTap && !swiped && kotlin.math.abs(e.rawX - downX) > dp(70f)) {
+                    swiped = true
+                    v.removeCallbacks(startTalk)
+                    v.isPressed = false; talk.held = false; PttService.releaseTalk()
+                    selectSlot(!slotB)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(startTalk)
                     if (resumeTap) resumeTap = false
-                    else { v.isPressed = false; talk.held = false; PttService.releaseTalk() }
+                    else if (!swiped) { v.isPressed = false; talk.held = false; PttService.releaseTalk() }
                 }
             }
             true
         }
         talkView = talk
-        col.addView(grow())
-        val holder = FrameLayout(this)
-        holder.addView(talk, FrameLayout.LayoutParams(dpi(300), dpi(300), Gravity.CENTER))
-        col.add(holder, dpi(310), 12)
-        col.addView(grow())
-        val hint = body("Tahan lingkaran untuk bicara. Tombol volume bawah juga bisa.",
-            if (doodle) 0xFF8F8F8F.toInt() else muted).apply { gravity = Gravity.CENTER }
+        area.addView(talk, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER).apply {
+            topMargin = dpi(64); bottomMargin = dpi(44)
+        })
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val dots = row(gravity = Gravity.CENTER)
+        val da = View(this); val db = View(this)
+        dots.addView(da, LinearLayout.LayoutParams(dpi(22), dpi(6)))
+        dots.addView(db, LinearLayout.LayoutParams(dpi(6), dpi(6)).apply { leftMargin = dpi(6) })
+        dotA = da; dotB = db
+        bottom.addView(dots)
+        val hint = body("Tahan lingkaran untuk bicara · geser untuk room lain", muted).apply { gravity = Gravity.CENTER; maxLines = 2 }
+        bottom.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(8) })
         hintView = hint
-        col.add(hint, topDp = 8)
-        col.add(row(skinToggle(), gravity = Gravity.CENTER), topDp = 10)
-        col.add(updateLink(), topDp = 2)
+        area.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        var areaX = 0f
+        area.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { areaX = e.rawX }
+                MotionEvent.ACTION_UP -> { if (kotlin.math.abs(e.rawX - areaX) > dp(60f)) selectSlot(!slotB) }
+            }
+            true
+        }
+        col.addView(area, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dpi(8) })
+
+        // Dok bawah: semua pengaturan tanpa pindah layar
+        val dock = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val dHands = dockButton("mic", "Bebas tangan", 71) { openPanel(true) }
+        val dSwap = dockButton("swap", "Room B", 73) { selectSlot(!slotB) }
+        val dQr = dockButton("qr", "QR & kode", 75) { showRoom() }
+        val dSet = dockButton("sliders", "Pengaturan", 77) { openPanel(panelView?.visibility != View.VISIBLE) }
+        listOf(dHands, dSwap, dQr, dSet).forEachIndexed { i, d ->
+            dock.addView(d.first, LinearLayout.LayoutParams(0, dpi(60), 1f).apply { if (i > 0) leftMargin = dpi(8) })
+        }
+        dockHands = dHands.first to dHands.second
+        dockSet = dSet.first to dSet.second
+        dockSwapLabel = dSwap.third
+        col.add(dock, topDp = 8)
+
+        // Panel pengaturan: muncul di atas dok, di layar yang sama
+        val panel = buildPanel(code)
+        root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            leftMargin = dpi(10); rightMargin = dpi(10); bottomMargin = dpi(12 + 60 + 10); topMargin = dpi(60)
+        })
+        panel.visibility = View.GONE
+        panelView = panel
+
         show("talk", root)
+        renderControls()
         render(PttService.state.value)
         maybeAskShareLoc()
         if (!paused()) ensureConnected()
+    }
+
+    private fun buildPanel(code: String): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16), dpi(10), dpi(16), dpi(12))
+        }
+        box.add(row(
+            text("Pengaturan", 15f, white, fontMonoBold).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) },
+            chip("Tutup") { openPanel(false) }.apply { setTextColor(muted); minHeight = dpi(44) }
+        ))
+        box.add(label("Bebas tangan di HP ini"), topDp = 4)
+        val (hb, hbtns) = segmented(listOf("Mati", "Balas otomatis", "VOX")) { i ->
+            if (i == PttPrefs.HANDS_OFF) setHands(PttPrefs.HANDS_OFF)
+            else if (i != PttPrefs.hands(prefs)) confirmHands(i)
+        }
+        handsBtns = hbtns
+        box.add(hb, topDp = 6)
+        val sens = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sens.add(label("Kepekaan suara"))
+        val (sb, sbtns) = segmented(listOf("Rendah", "Sedang", "Tinggi")) { i ->
+            prefs.edit().putInt(PttPrefs.KEY_VOX_SENS, i).apply()
+            PttService.refreshHands()
+            renderControls()
+        }
+        sensBtns = sbtns
+        sens.add(sb, topDp = 6)
+        sensBox = sens
+        box.add(sens, topDp = 10)
+
+        val (keyRow, kv) = settingRow("Tombol PTT fisik", "", neonCyan) { learnKey() }
+        keyValue = kv
+        box.add(keyRow, topDp = 6)
+        val (xRow, xv) = settingRow("Tombol XCover (Samsung)", "", neonCyan) { toggleXcover() }
+        xcoverValue = xv
+        box.add(xRow)
+        val (bRow, bv) = settingRow("Tombol B di widget", "", neonCyan) { pickSecond() }
+        secondValue = bv
+        box.add(bRow)
+        box.add(settingRow("Ganti nama room", PttPrefs.roomLabel(prefs, code), muted) { askRoomName(activeCode()) { showTalk() } }.first)
+        box.add(settingRow("Lokasi saat bicara",
+            if (!PttPrefs.MAP_ON) "nonaktif sementara" else if (PttPrefs.shareLoc(prefs, code)) "NYALA" else "MATI", muted) {
+            if (PttPrefs.MAP_ON) { toggleShareLoc(); showTalk() } else toast("Peta & lokasi dinonaktifkan sementara")
+        }.first)
+        box.add(settingRow("Keluar dari room", "simpan / hapus", 0xFFFF6B9E.toInt()) { leaveMenu() }.first)
+        box.add(updateLink())
+        return ScrollView(this).apply {
+            background = rounded(panelBg, 24f, 0x66FF3D8B, 1.5f)
+            elevation = dp(16f)
+            isFillViewport = false
+            addView(box)
+        }
+    }
+
+    private fun openPanel(open: Boolean) {
+        panelView?.visibility = if (open) View.VISIBLE else View.GONE
+        renderControls()
+    }
+
+    /** Kode room yang sedang dipilih di layar (A = room utama, B = room kedua). */
+    private fun activeCode(): String = if (slotB) PttPrefs.second(prefs).ifEmpty { PttPrefs.code(prefs) } else PttPrefs.code(prefs)
+
+    private fun selectSlot(b: Boolean) {
+        if (b && PttPrefs.second(prefs).isEmpty()) { pickSecond(); return }
+        if (b == slotB) return
+        talkView?.held = false
+        PttService.releaseTalk()
+        slotB = b
+        prefs.edit().putBoolean(PttPrefs.KEY_SLOT_B, b).apply()
+        lastMembers = null
+        talkView?.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        renderControls()
+        render(PttService.state.value)
+    }
+
+    /** Bicara ke room yang sedang dipilih di layar. */
+    private fun pressSlot() {
+        if (!PttService.state.value.connected) { ensureConnected(); return }
+        if (slotB) PttService.pressTalkSecond() else PttService.pressTalk()
+    }
+
+    private fun setSecondRoom(c: String) {
+        PttPrefs.setSecond(prefs, c)
+        PttService.refreshSecond()
+        PttWidget.refresh(this)
+        toast("Tombol B: ${PttPrefs.roomLabel(prefs, c)}")
+        showTalk()
+    }
+
+    private fun addRoomMenu() {
+        AlertDialog.Builder(this)
+            .setTitle("Tambah room")
+            .setItems(arrayOf("Gabung pakai kode / QR", "Buat room baru")) { _, which ->
+                if (which == 0) { PttService.disconnect(this); prefs.edit().remove(PttPrefs.KEY_CODE).apply(); showJoin() }
+                else createRoom()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun leaveMenu() {
+        AlertDialog.Builder(this)
+            .setTitle("Keluar dari ${PttPrefs.roomLabel(prefs, PttPrefs.code(prefs))}?")
+            .setItems(arrayOf("Keluar (room tetap di daftar)", "Keluar & hapus room ini dari daftar")) { _, which ->
+                leaveRoom(forget = which == 1)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    // ---------- Tombol PTT fisik ----------
+
+    private fun keyName(k: Int): String = when (k) {
+        0 -> "belum ada"
+        PttPrefs.KEYCODE_XCOVER -> "XCover"
+        else -> KeyEvent.keyCodeToString(k).removePrefix("KEYCODE_").replace('_', ' ').lowercase()
+    }
+
+    /** Tekan tombol fisik apa saja (mis. tombol samping khusus HP rugged) untuk dijadikan tombol bicara. */
+    private fun learnKey() {
+        val msg = body("Tekan sekarang tombol fisik yang ingin dipakai untuk bicara, misalnya tombol samping khusus di HP rugged.\n\n" +
+            "Tombol volume bawah tetap bisa dipakai. Tombol ini berfungsi saat Raka PTT terbuka; untuk tombol XCover Samsung saat layar mati, nyalakan \"Tombol XCover\".", white)
+        val wrap = FrameLayout(this).apply { setPadding(dpi(24), dpi(12), dpi(24), 0); addView(msg) }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Atur tombol PTT")
+            .setView(wrap)
+            .setNeutralButton("Hapus tombol") { _, _ -> prefs.edit().remove(PttPrefs.KEY_PTT_KEY).apply(); renderControls() }
+            .setNegativeButton("Batal", null)
+            .create()
+        dlg.setOnKeyListener { d, k, e ->
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_HOME || k == KeyEvent.KEYCODE_POWER) return@setOnKeyListener false
+            if (e.action == KeyEvent.ACTION_UP) {
+                prefs.edit().putInt(PttPrefs.KEY_PTT_KEY, k).apply()
+                d.dismiss()
+                toast("Tombol PTT: ${keyName(k)}")
+                renderControls()
+            }
+            true
+        }
+        dlg.show()
+    }
+
+    private fun toggleXcover() {
+        val on = prefs.getBoolean(PttPrefs.KEY_XCOVER, false)
+        if (on) {
+            prefs.edit().putBoolean(PttPrefs.KEY_XCOVER, false).apply()
+            toast("Tombol XCover dimatikan")
+            renderControls()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Pakai tombol XCover?")
+            .setMessage("Untuk HP Samsung XCover: tombol XCover/PTT di samping jadi tombol bicara, juga saat layar mati. " +
+                "Tekan dan tahan = bicara, lepas = selesai. Tetap ada bunyi bip dan tanda ON AIR.\n\n" +
+                "Di HP, buka Pengaturan › Fitur lanjutan › Tombol XCover, lalu pilih Raka PTT bila diminta.")
+            .setPositiveButton("Nyalakan") { _, _ ->
+                prefs.edit().putBoolean(PttPrefs.KEY_XCOVER, true).apply()
+                renderControls()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /** Warna dan tulisan dok, panel, tab yang tidak bergantung pada status koneksi. */
+    private fun renderControls() {
+        val hands = PttPrefs.hands(prefs)
+        val panelOpen = panelView?.visibility == View.VISIBLE
+        dockHands?.let { (box, icon) ->
+            val on = hands != PttPrefs.HANDS_OFF
+            box.background = rounded(if (on) 0xFFFFD23F.toInt() else panelBg, 18f)
+            icon.color = if (on) 0xFF2A1600.toInt() else white; icon.invalidateSelf()
+            (box.getChildAt(1) as? TextView)?.apply {
+                setTextColor(if (on) 0xFF2A1600.toInt() else white)
+                text = when (hands) { PttPrefs.HANDS_VOX -> "VOX"; PttPrefs.HANDS_REPLY -> "Balas otomatis"; else -> "Bebas tangan" }
+            }
+        }
+        dockSet?.let { (box, icon) ->
+            box.background = rounded(if (panelOpen) orange else panelBg, 18f)
+            icon.color = if (panelOpen) ink else white; icon.invalidateSelf()
+            (box.getChildAt(1) as? TextView)?.setTextColor(if (panelOpen) ink else white)
+        }
+        dockSwapLabel?.text = if (slotB) "Room A" else "Room B"
+        handsBtns.forEachIndexed { i, b ->
+            val on = i == hands
+            b.setTextColor(if (on) 0xFF2A1600.toInt() else white)
+            b.background = if (on) rounded(0xFFFFD23F.toInt(), 12f) else rounded(0xFF1C0D2E.toInt(), 12f, chipLine, 1.5f)
+        }
+        sensBox?.visibility = if (hands == PttPrefs.HANDS_OFF) View.GONE else View.VISIBLE
+        val sens = PttPrefs.voxSens(prefs)
+        sensBtns.forEachIndexed { i, b ->
+            val on = i == sens
+            b.setTextColor(if (on) ink else white)
+            b.background = if (on) rounded(neonCyan, 12f) else rounded(0xFF1C0D2E.toInt(), 12f, chipLine, 1.5f)
+        }
+        keyValue?.text = "Volume bawah" + prefs.getInt(PttPrefs.KEY_PTT_KEY, 0).let { if (it != 0) " + ${keyName(it)}" else "  ·  atur" }
+        xcoverValue?.text = if (prefs.getBoolean(PttPrefs.KEY_XCOVER, false)) "NYALA" else "MATI"
+        val sec = PttPrefs.second(prefs)
+        secondValue?.text = if (sec.isEmpty()) "pilih ⇄" else "${PttPrefs.roomLabel(prefs, sec)} ⇄"
+        handsBadge?.let {
+            it.visibility = if (hands == PttPrefs.HANDS_OFF) View.GONE else View.VISIBLE
+            it.text = if (hands == PttPrefs.HANDS_VOX) "BEBAS TANGAN · VOX" else "BALAS OTOMATIS ±12 DETIK"
+        }
+    }
+
+    private fun renderTabs(a: PttState, b: PttState) {
+        val code = PttPrefs.code(prefs)
+        val sec = PttPrefs.second(prefs)
+        fun on(s: PttState) = if (s.connected) "  ${s.members.size} on" else ""
+        tabA?.apply {
+            text = "A  ${PttPrefs.roomLabel(prefs, code)}${on(a)}"
+            setTextColor(if (!slotB) ink else peachInk)
+            background = if (!slotB) rounded(orange, 14f) else null
+        }
+        tabB?.apply {
+            text = if (sec.isEmpty()) "B  + pilih room" else "B  ${PttPrefs.roomLabel(prefs, sec)}${on(b)}"
+            setTextColor(if (slotB) ink else peachInk)
+            background = if (slotB) rounded(neonCyan, 14f) else null
+        }
+        dotA?.apply {
+            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { width = dpi(if (!slotB) 22 else 6) }
+            background = rounded(orange, 3f)
+        }
+        dotB?.apply {
+            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { width = dpi(if (slotB) 22 else 6) }
+            background = rounded(neonCyan, 3f)
+        }
+        talkView?.slotB = slotB
     }
 
     // ---------- Jeda room: koneksi dimatikan, kode room tetap tersimpan ----------
@@ -1017,6 +1414,7 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putInt(PttPrefs.KEY_HANDS, mode).apply()
         PttService.refreshHands()
         PttWidget.refresh(this)
+        renderControls()
         toast(when (mode) {
             PttPrefs.HANDS_VOX -> "Bebas tangan (VOX) aktif di HP ini"
             PttPrefs.HANDS_REPLY -> "Balas otomatis aktif di HP ini"
@@ -1079,6 +1477,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderSecond(s: PttState) {
+        if (screen == "talk") { render(PttService.state.value); return }
         val v = secondView ?: return
         val code = PttPrefs.second(prefs)
         v.text = if (code.isEmpty()) "+ Tambah room kedua untuk widget (tombol B)" else {
@@ -1107,8 +1506,13 @@ class MainActivity : ComponentActivity() {
 
     private fun render(s: PttState) {
         if (screen != "talk") return
-        talkView?.talking = s.meTalking
-        talkView?.listening = s.talker != null
+        val b = PttService.second.value
+        if (slotB && PttPrefs.second(prefs).isEmpty()) slotB = false
+        val v = if (slotB) b else s   // room yang sedang dipilih di layar
+        renderTabs(s, b)
+        titleView?.text = PttPrefs.roomLabel(prefs, activeCode()).uppercase()
+        talkView?.talking = v.meTalking
+        talkView?.listening = v.talker != null
         val isPaused = !s.running && paused()
         pauseIcon?.visibility = if (s.running) View.VISIBLE else View.GONE
         playIcon?.visibility = if (s.running) View.GONE else View.VISIBLE
@@ -1121,17 +1525,17 @@ class MainActivity : ComponentActivity() {
         statusView?.setTextColor(if (isPaused) 0xFFFFD60A.toInt() else if (doodle) Color.WHITE else white)
         onlineView?.setTextColor(if (isPaused) 0xFFFFD60A.toInt() else if (doodle) 0xFF2ECC71.toInt() else peachInk)
         hintView?.text = if (isPaused) "Room dijeda, kode tetap tersimpan. Ketuk lingkaran atau ▶ untuk lanjut."
-            else "Tahan lingkaran untuk bicara. Tombol volume bawah juga bisa."
+            else "Tahan lingkaran atau tombol volume bawah · geser untuk room lain"
         onlineView?.text = when {
-            s.connected -> "${s.members.size} orang online"
+            s.connected -> "${v.members.size} online · ${PttPrefs.prettyCode(activeCode())}"
             s.running -> "Menghubungkan…"
             isPaused -> "⏸ Room dijeda"
             else -> "Belum terhubung, ketuk lingkaran"
         }
         val msg = when {
-            s.meTalking -> if (doodle) "Anda sedang bicara…" else "ON AIR..."
-            s.waiting -> if (doodle) "Meminta giliran…" else "TUNGGU..."
-            s.talker != null -> if (doodle) "${s.talker} sedang bicara" else "${s.talker} BICARA".uppercase()
+            v.meTalking -> if (doodle) "Anda sedang bicara…" else "ON AIR..."
+            v.waiting -> if (doodle) "Meminta giliran…" else "TUNGGU..."
+            v.talker != null -> if (doodle) "${v.talker} sedang bicara" else "${v.talker} BICARA".uppercase()
             s.message != null && !s.connected -> s.message
             s.connected -> if (doodle) "Siap bicara" else "SIAP_"
             isPaused -> if (doodle) "Dijeda" else "JEDA"
@@ -1139,9 +1543,9 @@ class MainActivity : ComponentActivity() {
         }
         statusView?.text = msg
         renderMap()
-        if (s.members != lastMembers || s.talker != lastTalker || s.meTalking != lastMeTalking) {
-            lastMembers = s.members; lastTalker = s.talker; lastMeTalking = s.meTalking
-            renderMembers(s)
+        if (v.members != lastMembers || v.talker != lastTalker || v.meTalking != lastMeTalking) {
+            lastMembers = v.members; lastTalker = v.talker; lastMeTalking = v.meTalking
+            renderMembers(v)
         }
     }
 
@@ -1162,14 +1566,14 @@ class MainActivity : ComponentActivity() {
             } else {
                 avatar.background = if (active) GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dpi(3), orange) }
                     else DotRingDrawable(0xFF7A3FA0.toInt(), dp(3f), dp(6f))
-                avatar.addView(text(initial, 22f, if (active) orange else white, fontDoto).apply {
+                avatar.addView(text(initial, 17f, if (active) orange else white, fontDoto).apply {
                     if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' 900"
                 }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             }
-            cell.addView(avatar, LinearLayout.LayoutParams(dpi(56), dpi(56)))
+            cell.addView(avatar, LinearLayout.LayoutParams(dpi(42), dpi(42)))
             cell.addView((if (doodle) text(n, 16f, if (active) 0xFFFF9F1C.toInt() else 0xFFBDBDBD.toInt(), fontHand)
                 else text(n, 11f, if (active) orange else muted, fontMono)).apply { maxLines = 1; gravity = Gravity.CENTER })
-            box.addView(cell, LinearLayout.LayoutParams(dpi(74), ViewGroup.LayoutParams.WRAP_CONTENT))
+            box.addView(cell, LinearLayout.LayoutParams(dpi(68), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 
