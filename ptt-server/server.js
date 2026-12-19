@@ -31,6 +31,8 @@
 //   tutup: 4004 kode tidak valid, 4003 kode dicabut, 4029 terlalu banyak percobaan
 
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const crypto = require("crypto");
 const { WebSocketServer } = require("ws");
 
@@ -189,9 +191,55 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-  res.end("Raka Hub PTT relay ok\n");
+  if (req.method === "GET" || req.method === "HEAD") {
+    const p = req.url.split("?")[0];
+    const f = STATIC[p];
+    // Pemeriksa kesehatan Render juga memanggil "/": jawab teks pendek, halaman hanya untuk browser
+    const browser = String(req.headers.accept || "").includes("text/html");
+    if (f && (p !== "/" || browser)) return serveStatic(req, res, f);
+    if (p === "/" || p === "/health") {
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      return res.end("Raka Hub PTT relay ok\n");
+    }
+  }
+  res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+  res.end("Tidak ditemukan\n");
 });
+
+// ---------- Versi web (untuk iPhone / laptop) ----------
+// Halaman PTT web disajikan dari folder public/, satu alamat dengan relay (https + wss).
+const PUBLIC = path.join(__dirname, "public");
+const STATIC = {
+  "/": ["index.html", "text/html; charset=utf-8"],
+  "/index.html": ["index.html", "text/html; charset=utf-8"],
+  "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
+  "/icon.png": ["icon.png", "image/png"],
+};
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+  "connect-src 'self' wss: ws:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const fileCache = new Map();
+function serveStatic(req, res, [file, type]) {
+  const send = (buf) => {
+    res.writeHead(200, {
+      "content-type": type,
+      "cache-control": file.endsWith(".png") ? "public, max-age=86400" : "no-cache",
+      "content-security-policy": CSP,
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "permissions-policy": "microphone=(self), geolocation=(), camera=()",
+    });
+    if (req.method === "HEAD") return res.end();
+    count(buf.length);
+    res.end(buf);
+  };
+  const cached = fileCache.get(file);
+  if (cached) return send(cached);
+  fs.readFile(path.join(PUBLIC, file), (err, buf) => {
+    if (err) { res.writeHead(404); return res.end(); }
+    fileCache.set(file, buf);
+    send(buf);
+  });
+}
 
 // ---------- WebSocket ----------
 

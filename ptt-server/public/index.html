@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Raka PTT">
+<meta name="theme-color" content="#130720">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>Raka PTT</title>
+<style>
+:root{--pink:#FF3D8B;--cyan:#3EF0E8;--yellow:#FFD23F;--orange:#FF8A3D;--ink:#1A0A2E;--white:#FFF4FA;--muted:#C9A6D9;--panel:#241238;--line:#4A2E66}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#130720;color:var(--white);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+body{background:linear-gradient(180deg,#130720 0%,#2C0E47 24%,#7A1C5E 56%,#3A1048 80%,#170820 100%);min-height:100%}
+.wrap{max-width:480px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 16px) 18px calc(env(safe-area-inset-bottom) + 16px)}
+h1{margin:0;font-size:30px;font-style:italic;font-weight:900;letter-spacing:.5px;text-shadow:0 0 14px var(--pink)}
+.sub{color:var(--cyan);font-weight:700;font-size:14px}
+label{display:block;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:1px;margin:18px 0 6px}
+input{width:100%;height:52px;border-radius:14px;border:2px solid var(--pink);background:#1A0C2E;color:var(--white);font-size:20px;font-weight:800;padding:0 16px;outline:none}
+input:focus{border-color:var(--cyan)}
+button{font:inherit;cursor:pointer}
+.btn{display:block;width:100%;min-height:54px;border-radius:18px;border:0;font-weight:800;font-size:16px;letter-spacing:.5px;margin-top:14px}
+.primary{background:var(--pink);color:var(--ink);box-shadow:0 0 18px #FF3D8B88}
+.ghost{background:var(--panel);color:var(--white)}
+.err{color:#FF8FB5;font-size:13px;margin-top:10px;min-height:18px}
+.note{color:var(--muted);font-size:12px;margin-top:14px}
+.head{display:flex;align-items:center;gap:10px}
+.head .t{flex:1;min-width:0}
+.head .name{font-size:24px;font-weight:900;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 12px var(--pink)}
+.head .meta{font-size:13px;color:#E3CFEE}
+.ib{width:46px;height:46px;border-radius:15px;border:0;background:var(--panel);color:var(--white);display:flex;align-items:center;justify-content:center}
+.members{display:flex;gap:8px;overflow-x:auto;padding:10px 12px;margin-top:14px;border-radius:18px;background:#1C0D2EB3;scrollbar-width:none}
+.members::-webkit-scrollbar{display:none}
+.chip{flex-shrink:0;padding:7px 12px;border-radius:16px;border:1.5px solid var(--line);font-size:13px;font-weight:700;white-space:nowrap}
+.chip.on{background:var(--cyan);color:var(--ink);border-color:var(--cyan)}
+.chip.me{border-color:var(--pink)}
+.area{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:330px;user-select:none;-webkit-user-select:none}
+.status{font-size:30px;font-weight:900;font-style:italic;text-align:center;min-height:44px;text-shadow:0 0 16px currentColor}
+.talk{position:relative;width:min(62vw,250px);height:min(62vw,250px);margin-top:18px;border:0;background:none;padding:0;touch-action:none;-webkit-touch-callout:none}
+.talk .ring{position:absolute;inset:0;border-radius:50%;border:4px dotted var(--pink);opacity:.9}
+.talk .ring2{position:absolute;inset:14%;border-radius:50%;border:4px dotted #8A4FC0}
+.talk .core{position:absolute;inset:27%;border-radius:50%;background:var(--pink);box-shadow:0 0 34px var(--pink);display:flex;align-items:center;justify-content:center;transition:transform .08s,background .15s}
+.talk.wait .core{background:var(--yellow);box-shadow:0 0 34px var(--yellow);transform:scale(.92)}
+.talk.on .core{background:var(--orange);box-shadow:0 0 44px var(--orange);transform:scale(.92)}
+.talk.on .ring{border-color:var(--orange)}
+.talk.listen .core{background:var(--cyan);box-shadow:0 0 34px var(--cyan)}
+.talk.listen .ring{border-color:var(--cyan)}
+.talk.off .core{background:#4A3A5A;box-shadow:none}
+.talk.off .ring,.talk.off .ring2{border-color:#4A3A5A}
+.wave{position:absolute;inset:27%;border-radius:50%;border:4px solid var(--orange);opacity:0;pointer-events:none}
+.talk.on .wave,.talk.listen .wave{animation:wave 1.2s ease-out infinite}
+.talk.listen .wave{border-color:var(--cyan)}
+@keyframes wave{from{transform:scale(1);opacity:.9}to{transform:scale(1.9);opacity:0}}
+@media (prefers-reduced-motion:reduce){.talk .wave{animation:none!important}}
+.hint{color:#E3CFEE;font-size:13px;text-align:center;margin-top:18px}
+.bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.bar button{min-height:56px;border-radius:16px;border:0;background:var(--panel);color:var(--white);font-size:12px;font-weight:700}
+.bar button.on{background:var(--yellow);color:#2A1600}
+.banner{margin-top:12px;padding:10px 14px;border-radius:14px;background:var(--yellow);color:#2A1600;font-weight:800;font-size:13px;text-align:center}
+.hide{display:none!important}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);background:#0d0618ee;color:var(--white);padding:10px 16px;border-radius:14px;font-size:13px;max-width:90%;text-align:center;z-index:5}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <section id="join">
+    <div style="display:flex;align-items:center;gap:14px;margin-top:20px">
+      <img src="/icon.png" width="64" height="64" alt="" style="border-radius:16px;box-shadow:0 0 22px #FF3D8B88">
+      <div><h1>RAKA PTT</h1><div class="sub">Walkie-talkie keluarga · versi web</div></div>
+    </div>
+    <label for="fName">NAMA ANDA</label>
+    <input id="fName" maxlength="24" autocomplete="nickname" placeholder="Contoh: Ibu">
+    <label for="fCode">KODE UNDANGAN</label>
+    <input id="fCode" maxlength="14" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" style="letter-spacing:2px">
+    <button id="bJoin" class="btn primary">MASUK KE ROOM</button>
+    <div id="joinErr" class="err" role="alert"></div>
+    <p class="note">Minta kode 12 huruf dari anggota yang memakai aplikasi Android (tombol undang di kanan atas). Untuk iPhone: buka di Safari, ketuk Bagikan › <b>Tambah ke Layar Utama</b> supaya terasa seperti aplikasi.</p>
+  </section>
+
+  <section id="room" class="hide" style="display:flex;flex-direction:column;flex:1">
+    <div class="head">
+      <div class="t">
+        <div class="name" id="rName">ROOM</div>
+        <div class="meta" id="rMeta">Menghubungkan…</div>
+      </div>
+      <button class="ib" id="bShare" aria-label="Bagikan link room">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M4 13v8h16v-8"/></svg>
+      </button>
+      <button class="ib" id="bLeave" aria-label="Keluar dari room">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 4H4v16h6M20 12H9M16 8l4 4-4 4"/></svg>
+      </button>
+    </div>
+    <div id="banner" class="banner hide"></div>
+    <div class="members" id="members"></div>
+    <div class="area" id="area">
+      <div class="status" id="status">SIAP_</div>
+      <button class="talk off" id="talk" aria-label="Tahan untuk bicara">
+        <span class="ring"></span><span class="ring2"></span><span class="wave"></span>
+        <span class="core"><svg width="42%" height="42%" viewBox="0 0 24 24" fill="none" stroke="#1A0A2E" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span>
+      </button>
+      <div class="hint" id="hint">Tahan lingkaran untuk bicara, lepas untuk selesai.</div>
+    </div>
+    <div class="bar">
+      <button id="bAwake" aria-pressed="false">Layar tetap menyala</button>
+      <button id="bLoud">Suara: Keras</button>
+      <button id="bTest">Tes suara</button>
+    </div>
+    <p class="note" style="text-align:center">Di iPhone, suara hanya terdengar selama halaman ini terbuka dan layar menyala.</p>
+  </section>
+
+</div>
+<div id="toast" class="toast hide" role="status"></div>
+
+<script>
+"use strict";
+// ---------- IMA ADPCM (sama persis dengan aplikasi Android) ----------
+const SR = 8000, FS = 320, HB = 4, FB = HB + FS / 2;
+const IDX = [-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
+const STEP = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+class Encoder {
+  constructor() { this.p = 0; this.i = 0; }
+  sample(s) {
+    const step = STEP[this.i]; let diff = s - this.p, code = 0;
+    if (diff < 0) { code = 8; diff = -diff; }
+    let delta = step >> 3;
+    if (diff >= step) { code |= 4; diff -= step; delta += step; }
+    if (diff >= (step >> 1)) { code |= 2; diff -= step >> 1; delta += step >> 1; }
+    if (diff >= (step >> 2)) { code |= 1; delta += step >> 2; }
+    this.p = clamp(code & 8 ? this.p - delta : this.p + delta, -32768, 32767);
+    this.i = clamp(this.i + IDX[code], 0, 88);
+    return code;
+  }
+  encode(pcm) {
+    const out = new Uint8Array(FB);
+    out[0] = this.p & 0xFF; out[1] = (this.p >> 8) & 0xFF; out[2] = this.i; out[3] = 0;
+    for (let k = 0, o = HB; k < FS; k += 2) { const lo = this.sample(pcm[k]); const hi = this.sample(pcm[k + 1]); out[o++] = lo | (hi << 4); }
+    return out;
+  }
+}
+function decode(buf) {
+  const f = new Uint8Array(buf);
+  if (f.length !== FB) return null;
+  let p = ((f[0] | (f[1] << 8)) << 16) >> 16, i = clamp(f[2], 0, 88);
+  const out = new Float32Array(FS); let s = 0;
+  for (let b = HB; b < FB; b++) {
+    const v = f[b];
+    for (const code of [v & 15, v >> 4]) {
+      const step = STEP[i]; let delta = step >> 3;
+      if (code & 4) delta += step; if (code & 2) delta += step >> 1; if (code & 1) delta += step >> 2;
+      p = clamp(code & 8 ? p - delta : p + delta, -32768, 32767);
+      i = clamp(i + IDX[code], 0, 88);
+      out[s++] = p / 32768;
+    }
+  }
+  return out;
+}
+
+// ---------- Keadaan ----------
+const $ = (id) => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+const ALPHA = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const norm = (c) => String(c || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+const pretty = (c) => (c.match(/.{1,4}/g) || []).join("-");
+let ws = null, code = "", name = "", roomLabel = "", members = [], talker = null;
+let connected = false, wantConnect = false, retry = 0, retryTimer = null, wokeAt = 0;
+let wantTalk = false, granted = false, enc = null, frame = new Int16Array(FS), fpos = 0;
+let ctx = null, mic = null, proc = null, gainOut = null, playAt = 0, loud = true, wake = null;
+let lp1 = 0, lp2 = 0, last = 0, rpos = 1;
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.remove("hide"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add("hide"), 2600); }
+
+// ---------- Audio ----------
+async function ensureAudio() {
+  if (!ctx) {
+    try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    gainOut = ctx.createGain(); gainOut.gain.value = loud ? 1.6 : 0.8; gainOut.connect(ctx.destination);
+  }
+  if (ctx.state !== "running") { try { await ctx.resume(); } catch (e) {} }
+}
+async function ensureMic() {
+  await ensureAudio();
+  if (mic) return true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    mic = stream;
+    const src = ctx.createMediaStreamSource(stream);
+    proc = ctx.createScriptProcessor(2048, 1, 1);
+    proc.onaudioprocess = (e) => { e.outputBuffer.getChannelData(0).fill(0); if (granted) feed(e.inputBuffer.getChannelData(0)); };
+    src.connect(proc); proc.connect(ctx.destination);
+    return true;
+  } catch (e) {
+    toast("Izin mikrofon ditolak. Buka Pengaturan › Safari › Mikrofon, lalu izinkan.");
+    return false;
+  }
+}
+// Turunkan ke 8 kHz: saring dulu (2× low-pass 3,4 kHz), lalu ambil sampel dengan interpolasi linear
+function feed(inp) {
+  const fs = ctx.sampleRate, ratio = fs / SR, a = 1 - Math.exp(-2 * Math.PI * 3400 / fs);
+  const n = inp.length, buf = new Float32Array(n + 1);
+  buf[0] = last;
+  for (let k = 0; k < n; k++) { lp1 += a * (inp[k] - lp1); lp2 += a * (lp1 - lp2); buf[k + 1] = lp2; }
+  last = buf[n];
+  while (rpos < n) {
+    const i = Math.floor(rpos), f = rpos - i;
+    const v = buf[i] * (1 - f) + buf[i + 1] * f;
+    frame[fpos++] = clamp(Math.round(v * 32767 * 1.4), -32768, 32767);
+    if (fpos === FS) { fpos = 0; if (ws && ws.readyState === 1 && granted) ws.send(enc.encode(frame)); }
+    rpos += ratio;
+  }
+  rpos -= n;
+}
+function play(pcm) {
+  if (!ctx || ctx.state !== "running") return;
+  const fs = ctx.sampleRate, ratio = fs / SR, n = Math.round(FS * ratio);
+  const b = ctx.createBuffer(1, n, fs), d = b.getChannelData(0);
+  for (let j = 0; j < n; j++) { const t = j / ratio, i = Math.floor(t), f = t - i; d[j] = pcm[i] * (1 - f) + (i + 1 < FS ? pcm[i + 1] : pcm[i]) * f; }
+  const s = ctx.createBufferSource(); s.buffer = b; s.connect(gainOut);
+  const now = ctx.currentTime;
+  if (playAt < now + 0.03) playAt = now + 0.15; // penyangga kecil agar tidak patah-patah
+  s.start(playAt); playAt += b.duration;
+}
+function beep(freq, ms) {
+  if (!ctx || ctx.state !== "running") return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = freq; g.gain.value = 0.15; o.connect(g); g.connect(ctx.destination);
+  o.start(); o.stop(ctx.currentTime + ms / 1000);
+}
+
+// ---------- Koneksi ----------
+function wsUrl() { return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/?code=" + encodeURIComponent(pretty(code)) + "&name=" + encodeURIComponent(name); }
+function connect() {
+  clearTimeout(retryTimer);
+  if (!wantConnect) return;
+  wokeAt = Date.now();
+  render();
+  const s = new WebSocket(wsUrl());
+  s.binaryType = "arraybuffer";
+  ws = s;
+  s.onopen = () => { if (ws !== s) return; connected = true; retry = 0; render(); };
+  s.onmessage = (e) => {
+    if (ws !== s) return;
+    if (typeof e.data !== "string") { const pcm = decode(e.data); if (pcm) play(pcm); return; }
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.t === "members") { members = m.names || []; }
+    else if (m.t === "talk") { talker = m.name; playAt = 0; }
+    else if (m.t === "idle") { if (talker) beep(880, 90); talker = null; }
+    else if (m.t === "granted") {
+      if (!wantTalk) { s.send(JSON.stringify({ t: "end" })); return; }
+      granted = true; enc = new Encoder(); fpos = 0; beep(1200, 70);
+    } else if (m.t === "busy") { wantTalk = false; toast((m.name || "Anggota lain") + " sedang bicara, tunggu sebentar."); }
+    render();
+  };
+  s.onclose = (e) => {
+    if (ws !== s) return;
+    connected = false; granted = false; talker = null; members = []; ws = null;
+    if (e.code === 4004 || e.code === 4003) { leave(); $("joinErr").textContent = e.code === 4003 ? "Kode ini sudah dicabut." : "Kode undangan tidak dikenali server."; return; }
+    if (e.code === 4029) toast("Terlalu banyak percobaan, tunggu beberapa menit.");
+    if (wantConnect) { retry = Math.min(retry + 1, 6); retryTimer = setTimeout(connect, [1, 2, 3, 5, 8, 12, 15][retry] * 1000); }
+    render();
+  };
+}
+function leave() {
+  wantConnect = false; clearTimeout(retryTimer);
+  if (ws) { const s = ws; ws = null; try { s.close(); } catch (e) {} }
+  connected = false; granted = false; wantTalk = false;
+  if (mic) { mic.getTracks().forEach((t) => t.stop()); mic = null; }
+  if (proc) { try { proc.disconnect(); } catch (e) {} proc = null; }
+  releaseWake();
+  $("room").classList.add("hide"); $("join").classList.remove("hide");
+}
+
+// ---------- Tombol bicara ----------
+async function pressTalk() {
+  if (!connected) { toast("Belum tersambung ke server."); return; }
+  if (talker) { toast(talker + " sedang bicara."); return; }
+  wantTalk = true; render();
+  const ok = await ensureMic();
+  if (!ok || !wantTalk) { wantTalk = false; render(); return; }
+  lp1 = lp2 = last = 0; rpos = 1;
+  ws && ws.send(JSON.stringify({ t: "start" }));
+}
+function releaseTalk() {
+  if (!wantTalk && !granted) return;
+  wantTalk = false;
+  if (granted) { granted = false; if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "end" })); beep(600, 60); }
+  else if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "end" }));
+  render();
+}
+const tb = $("talk");
+tb.addEventListener("pointerdown", (e) => { e.preventDefault(); try { tb.setPointerCapture(e.pointerId); } catch (x) {} pressTalk(); });
+["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => tb.addEventListener(ev, releaseTalk));
+tb.addEventListener("contextmenu", (e) => e.preventDefault());
+document.addEventListener("keydown", (e) => { if (e.code === "Space" && !e.repeat && !$("room").classList.contains("hide")) { e.preventDefault(); pressTalk(); } });
+document.addEventListener("keyup", (e) => { if (e.code === "Space") releaseTalk(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) releaseTalk();
+  else if (wantConnect) { ensureAudio(); if (!ws) connect(); if (wake === null && $("bAwake").getAttribute("aria-pressed") === "true") requestWake(); }
+});
+
+// ---------- Tampilan ----------
+function render() {
+  const t = $("talk"), st = $("status"), meta = $("rMeta"), ban = $("banner");
+  t.className = "talk " + (!connected ? "off" : granted ? "on" : wantTalk ? "wait" : talker ? "listen" : "");
+  let s, col;
+  if (!connected) { s = "OFFLINE"; col = "#C9A6D9"; }
+  else if (granted) { s = "ON AIR..."; col = "#FF8A3D"; }
+  else if (wantTalk) { s = "TUNGGU..."; col = "#FFD23F"; }
+  else if (talker) { s = (talker + " bicara").toUpperCase(); col = "#3EF0E8"; }
+  else { s = "SIAP_"; col = "#FFF4FA"; }
+  st.textContent = s; st.style.color = col;
+  meta.textContent = connected ? members.length + " online · " + pretty(code) : "Menghubungkan…";
+  const slow = !connected && wantConnect && Date.now() - wokeAt > 4000;
+  ban.textContent = "Server sedang dibangunkan, biasanya ±1 menit. Tetap buka halaman ini.";
+  ban.classList.toggle("hide", !slow);
+  const box = $("members"); box.textContent = "";
+  for (const n of (members.length ? members : [name])) {
+    const c = document.createElement("span");
+    c.className = "chip" + (n === talker ? " on" : "") + (n === name ? " me" : "");
+    c.textContent = n; box.appendChild(c);
+  }
+}
+setInterval(() => { if (wantConnect && !connected) render(); }, 2000);
+
+// ---------- Layar tetap menyala, volume, tes ----------
+async function requestWake() { try { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => { wake = null; }); } catch (e) { wake = null; } }
+function releaseWake() { if (wake) { try { wake.release(); } catch (e) {} wake = null; } }
+$("bAwake").onclick = async () => {
+  const b = $("bAwake"), on = b.getAttribute("aria-pressed") !== "true";
+  if (on && !("wakeLock" in navigator)) { toast("Browser ini belum mendukung. Atur Kunci Otomatis iPhone ke Tidak Pernah."); return; }
+  b.setAttribute("aria-pressed", String(on)); b.classList.toggle("on", on);
+  if (on) await requestWake(); else releaseWake();
+};
+$("bLoud").onclick = () => { loud = !loud; $("bLoud").textContent = "Suara: " + (loud ? "Keras" : "Normal"); if (gainOut) gainOut.gain.value = loud ? 1.6 : 0.8; };
+$("bTest").onclick = async () => { await ensureAudio(); beep(880, 120); setTimeout(() => beep(1320, 120), 180); toast("Kalau terdengar bunyi tit-tit, suara iPhone sudah aktif."); };
+$("bLeave").onclick = () => { if (confirm("Keluar dari room ini?")) leave(); };
+$("bShare").onclick = async () => {
+  const url = location.origin + "/?c=" + encodeURIComponent(pretty(code)) + (roomLabel ? "&n=" + encodeURIComponent(roomLabel) : "");
+  const text = "Gabung Raka PTT" + (roomLabel ? " room \"" + roomLabel + "\"" : "") + ".\nKode: " + pretty(code) + "\niPhone/laptop: " + url;
+  try { if (navigator.share) await navigator.share({ title: "Raka PTT", text }); else { await navigator.clipboard.writeText(text); toast("Link disalin."); } } catch (e) {}
+};
+
+// ---------- Masuk ----------
+function validCode(c) { return c.length === 12 && [...c].every((ch) => ALPHA.includes(ch)); }
+$("fCode").addEventListener("input", (e) => { const c = norm(e.target.value).slice(0, 12); e.target.value = pretty(c); });
+$("bJoin").onclick = async () => {
+  const n = $("fName").value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 24), c = norm($("fCode").value);
+  $("joinErr").textContent = "";
+  if (!n) { $("joinErr").textContent = "Isi nama Anda dulu."; $("fName").focus(); return; }
+  if (!validCode(c)) { $("joinErr").textContent = "Kode undangan harus 12 huruf, contoh K7QM-4XRP-9TBW."; $("fCode").focus(); return; }
+  name = n; code = c; store.set("ptt_name", n); store.set("ptt_code", c);
+  await ensureAudio();
+  $("rName").textContent = (roomLabel || "Room " + pretty(c).slice(0, 4)).toUpperCase();
+  $("join").classList.add("hide"); $("room").classList.remove("hide");
+  wantConnect = true; retry = 0; connect();
+};
+(function init() {
+  const q = new URLSearchParams(location.search);
+  roomLabel = (q.get("n") || store.get("ptt_room") || "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 40);
+  if (q.get("n")) store.set("ptt_room", roomLabel);
+  const qc = norm(q.get("c") || "");
+  $("fName").value = store.get("ptt_name");
+  $("fCode").value = pretty(qc || store.get("ptt_code"));
+  if (!window.isSecureContext || !navigator.mediaDevices) $("joinErr").textContent = "Halaman harus dibuka lewat https agar mikrofon bisa dipakai.";
+  render();
+})();
+if ("serviceWorker" in navigator) { /* sengaja tanpa service worker: selalu memakai versi terbaru dari server */ }
+</script>
+</body>
+</html>
