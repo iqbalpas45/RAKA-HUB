@@ -45,6 +45,7 @@ jobs:
           tar -xzf /tmp/src.tgz
           git rm -q ptt-app/src.tgz.b64
           git add ptt-app tools/make_ptt_app.py
+          if [ -d ptt-server ]; then git add ptt-server; fi
           git commit -m "Raka PTT: buka paket sumber [skip ci]"
           git pull --rebase -q && git push
 
