@@ -90,6 +90,15 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Tombol XCover/PTT Samsung (siaran Knox). Hanya dipakai bila dinyalakan di pengaturan Raka PTT. -->
+        <receiver
+            android:name=".HardKeyReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.samsung.android.knox.intent.action.HARD_KEY_REPORT" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".PttService"
             android:exported="false"

@@ -24,6 +24,10 @@ object PttPrefs {
     const val KEY_LOC_ASKED = "loc_asked2"    // sudah pernah ditanya soal lokasi
     const val KEY_HANDS = "hands_mode"    // bebas tangan di HP ini: 0 mati, 1 balas otomatis, 2 VOX
     const val KEY_VOX_SENS = "vox_sens"   // kepekaan suara: 0 rendah, 1 sedang, 2 tinggi
+    const val KEY_SLOT_B = "talk_slot_b"  // layar utama sedang di room B (tombol fisik ikut bicara ke B)
+    const val KEY_PTT_KEY = "ptt_keycode" // tombol fisik tambahan untuk PTT (0 = tidak ada), selain volume bawah
+    const val KEY_XCOVER = "xcover_ptt"   // terima tombol XCover/PTT Samsung (siaran Knox) sebagai tombol bicara
+    const val KEYCODE_XCOVER = 1015       // kode tombol XCover/PTT di HP Samsung rugged
     const val HANDS_OFF = 0
     const val HANDS_REPLY = 1
     const val HANDS_VOX = 2

@@ -86,6 +86,10 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
     var listening = false
         set(v) { field = v; invalidate() }
 
+    /** Sedang memakai room B: warna siap jadi cyan supaya beda jelas dengan room A (pink). */
+    var slotB = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     /** Room dijeda: tombol abu-abu dengan tanda jeda kuning dan tulisan JEDA. */
     var paused = false
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -191,11 +195,11 @@ class TalkButtonView(ctx: Context, private val doodle: Boolean, private val dp: 
         } else {
             val on = talking
             // Tema neon tropis: pink (siap), oranye senja (bicara), kuning (tunggu), cyan (mendengar)
-            ring1!!.color = when { on -> 0xFFFF8A3D.toInt(); wait -> 0xFFFFD23F.toInt(); listening -> 0xFF3EF0E8.toInt(); else -> 0xFFFF3D8B.toInt() }
-            ring2!!.color = when { on -> 0xFFFFD23F.toInt(); wait -> 0xFFFFE9A0.toInt(); listening -> 0xFF9FF8F4.toInt(); else -> 0xFF8A4FC0.toInt() }
+            ring1!!.color = when { on -> 0xFFFF8A3D.toInt(); wait -> 0xFFFFD23F.toInt(); listening -> 0xFF3EF0E8.toInt(); slotB -> 0xFF3EF0E8.toInt(); else -> 0xFFFF3D8B.toInt() }
+            ring2!!.color = when { on -> 0xFFFFD23F.toInt(); wait -> 0xFFFFE9A0.toInt(); listening -> 0xFF9FF8F4.toInt(); slotB -> 0xFF2A7F9E.toInt(); else -> 0xFF8A4FC0.toInt() }
             ring1.draw(canvas); ring2.draw(canvas)
             paint.style = Paint.Style.FILL
-            paint.color = when { on -> 0xFFFF8A3D.toInt(); wait -> 0xFFFFD23F.toInt(); listening -> 0xFF3EF0E8.toInt(); else -> 0xFFFF3D8B.toInt() }
+            paint.color = when { on -> 0xFFFF8A3D.toInt(); wait -> 0xFFFFD23F.toInt(); listening -> 0xFF3EF0E8.toInt(); slotB -> 0xFF3EF0E8.toInt(); else -> 0xFFFF3D8B.toInt() }
             paint.setShadowLayer((if (on) 30 else 18) * dp, 0f, 0f, (paint.color and 0x00FFFFFF) or (if (on) 0xCC000000 else 0x88000000).toInt())
             canvas.drawCircle(w / 2f, h / 2f, w * 0.2f, paint)
             paint.clearShadowLayer()

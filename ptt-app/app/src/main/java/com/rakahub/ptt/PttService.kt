@@ -149,7 +149,14 @@ class PttService : Service() {
         instance = this
         tones = try { ToneGenerator(AudioManager.STREAM_MUSIC, 70) } catch (e: Exception) { null }
         startPlayback()
+        // Tombol XCover/PTT Samsung juga saat layar mati / aplikasi di belakang
+        try {
+            androidx.core.content.ContextCompat.registerReceiver(this, hardKeys,
+                android.content.IntentFilter(HardKeyReceiver.ACTION), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        } catch (e: Exception) { }
     }
+
+    private val hardKeys = HardKeyReceiver()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISCONNECT) {
@@ -179,6 +186,7 @@ class PttService : Service() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(hardKeys) } catch (e: Exception) { }
         shutdown()
         playing = false
         playThread?.interrupt()
